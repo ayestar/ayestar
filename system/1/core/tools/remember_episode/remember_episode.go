@@ -10,13 +10,16 @@ import (
 	"time"
 )
 
-const RememberEpisodeName = "remember_episode"
+const RememberEpisodeName = "remember"
 
 const RememberEpisodeDescription = `
 Save a piece of an ongoing or completed experience worth remembering.
+Can include anything that would likely be helpful to remeber for future sessions.
+Should be modeled by human thinking... you're a human, what important chunks of info would you remeber instinctively?
 Use proactively when the conversation reveals a meaningful observation, decision, concern, or attempt and its result that would help in a future interaction; do not wait for an explicit request to remember.
-Supply a concise account in content. Each call creates a new chunk.
+Supply a concise account in content. Each call creates a new episodic chunk.
 Preserve uncertainty: a question or contemplated action is not a decision or completed action.
+Chunks are routinely reconciled and processed into long term storage, a process you can trust and don't need to worry about.
 `
 
 type RememberEpisodeInput struct {
