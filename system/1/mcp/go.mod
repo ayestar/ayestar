@@ -2,7 +2,12 @@ module mem/system/1/mcp
 
 go 1.25.0
 
-require github.com/modelcontextprotocol/go-sdk v1.8.0
+require (
+	github.com/modelcontextprotocol/go-sdk v1.8.0
+	mem/system/1/core v0.0.0
+)
+
+replace mem/system/1/core => ../core
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
