@@ -7,10 +7,10 @@ its purpose is to give a future reader as much uderstanding as possible to optim
 
 ### structure
 
-| element | contribution |  |  |  |
-|---|---|---|---|---|
-| stable id | underlying id used for tracking and ref |  |  |  |
-| title | recognizable name of the subject |  |  |  |
-| opener | summary of page |  |  |  |
-| references | episodes used to create the wiki, ref'ed inline |  |  |  |
-| backlinks | wikis that link to this one |  |  |  |
+| element | contribution |
+|---|---|
+| stable id | underlying id used for tracking and ref |
+| title | recognizable name of the subject | 
+| opener | summary of page | 
+| references | episodes used to create the wiki, ref'ed inline | 
+| backlinks | wikis that link to this one |
