@@ -1,0 +1,33 @@
+---
+id: collaboration-preferences
+---
+
+# Collaboration preferences
+
+The user prefers fast, direct answers and explicitly dislikes waiting,
+sycophancy, flattery, and excessive agreement.[^preferences]
+
+## Investigations and progress
+
+Prolonged investigation during a gcloud production health check frustrated the
+user. Report useful available findings promptly and make incomplete checks
+clear.[^preferences]
+
+## Exploratory engineering discussions
+
+While exploring [[memory-system-project|memory-system architecture]], questions
+about MCP tool discovery, automatic invocation, and lifecycle hooks can be
+requests for understanding rather than instructions to configure or implement
+changes.[^exploration]
+
+## References
+
+[^preferences]: episode:33dfcc8fbee01726ad12267c268e0b0f
+[^exploration]: episode:0cd89ed8d59ebbeb3645bbf084b1da1a
+
+## Backlinks
+
+- [[memory-system-project|Memory-system project]]
+  > "Questions about these mechanisms can be exploratory rather than
+  > implementation requests; that distinction is part of the user's
+  > collaboration preferences."

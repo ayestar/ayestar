@@ -1,0 +1,13 @@
+{
+  "name": "system1",
+  "version": "0.1.2",
+  "description": "Capture meaningful experiences as episodic memories.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "System1",
+    "shortDescription": "Episodic memory",
+    "category": "Productivity"
+  }
+}

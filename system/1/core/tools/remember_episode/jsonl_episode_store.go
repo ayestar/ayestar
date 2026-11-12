@@ -1,4 +1,3 @@
-// JSONLEpisodeStore appends episodic chunks to a local JSONL file.
 package rememberepisode
 
 import (
@@ -13,7 +12,6 @@ import (
 	"sync"
 )
 
-// Use one shared store per server. The mutex serializes concurrent tool calls.
 type JSONLEpisodeStore struct {
 	Directory string
 	mu        sync.Mutex
