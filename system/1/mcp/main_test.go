@@ -18,7 +18,7 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	server := newServer(&episode.JSONEpisodeStore{Directory: dir}, false)
+	server := newServer(&episode.JSONLEpisodeStore{Directory: dir}, false)
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {
@@ -79,9 +79,9 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := os.ReadFile(filepath.Join(dir, record.ID+".json"))
+	stored, err := os.ReadFile(filepath.Join(dir, "episodes.jsonl"))
 	if err != nil || !json.Valid(stored) || record.Content == "" || record.RecordedAt.IsZero() {
-		t.Fatalf("MCP success did not produce the expected JSON chunk: %+v, %v", record, err)
+		t.Fatalf("MCP success did not produce the expected JSONL chunk: %+v, %v", record, err)
 	}
 	for _, args := range []map[string]any{
 		{}, {"content": " "},

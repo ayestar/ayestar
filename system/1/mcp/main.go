@@ -47,7 +47,7 @@ func main() {
 	if directory == "" {
 		directory = "data/episodes"
 	}
-	server := newServer(&episode.JSONEpisodeStore{Directory: directory}, *test)
+	server := newServer(&episode.JSONLEpisodeStore{Directory: directory}, *test)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})

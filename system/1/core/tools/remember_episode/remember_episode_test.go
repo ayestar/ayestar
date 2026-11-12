@@ -2,6 +2,7 @@
 package rememberepisode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ func (f storeFunc) Save(ctx context.Context, e Episode) error { return f(ctx, e)
 
 func TestRememberEpisodePersistence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "episodes")
-	store := &JSONEpisodeStore{Directory: dir}
+	store := &JSONLEpisodeStore{Directory: dir}
 	tool := RememberEpisode{Store: store}
 	input := RememberEpisodeInput{
 		Content: "Tried a smaller batch; latency fell from 90ms to 30ms. Keep it for this workload.",
@@ -27,6 +28,8 @@ func TestRememberEpisodePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Reopening the store must append to the existing log.
+	tool.Store = &JSONLEpisodeStore{Directory: dir}
 	second, err := tool.Execute(context.Background(), RememberEpisodeInput{
 		Content: "The smaller batch still works under load.",
 	})
@@ -39,21 +42,25 @@ func TestRememberEpisodePersistence(t *testing.T) {
 	if first.RecordedAt.IsZero() || second.RecordedAt.IsZero() {
 		t.Fatal("recording time must be generated automatically")
 	}
-	for _, want := range []Episode{first, second} {
-		data, err := os.ReadFile(filepath.Join(dir, want.ID+".json"))
-		if err != nil {
-			t.Fatal(err)
-		}
+	data, err := os.ReadFile(filepath.Join(dir, "episodes.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		t.Fatal("JSONL records must end with a newline")
+	}
+	lines := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("expected two appended lines, got %d", len(lines))
+	}
+	for i, want := range []Episode{first, second} {
 		var got Episode
-		if err := json.Unmarshal(data, &got); err != nil {
+		if err := json.Unmarshal(lines[i], &got); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("persisted record differs: got %+v, want %+v", got, want)
 		}
-	}
-	if err := store.Save(context.Background(), first); !errors.Is(err, os.ErrExist) {
-		t.Fatalf("existing chunk must not be overwritten: %v", err)
 	}
 }
 
@@ -85,13 +92,13 @@ func TestRememberEpisodeFailures(t *testing.T) {
 	}
 }
 
-func TestJSONEpisodeStoreConcurrentWrites(t *testing.T) {
+func TestJSONLEpisodeStoreConcurrentWrites(t *testing.T) {
 	dir := t.TempDir()
-	tool := RememberEpisode{Store: &JSONEpisodeStore{Directory: dir}}
+	tool := RememberEpisode{Store: &JSONLEpisodeStore{Directory: dir}}
 	var wg sync.WaitGroup
 	for range 24 {
 		wg.Go(func() {
-			if _, err := tool.Execute(context.Background(), RememberEpisodeInput{Content: "A concurrent observation"}); err != nil {
+			if _, err := tool.Execute(context.Background(), RememberEpisodeInput{Content: "A concurrent observation\nwith a second line"}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -101,27 +108,26 @@ func TestJSONEpisodeStoreConcurrentWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 24 {
-		t.Fatalf("expected 24 complete chunks and no temporary files, got %d", len(entries))
+	if len(entries) != 1 || entries[0].Name() != "episodes.jsonl" {
+		t.Fatalf("expected one JSONL file, got %v", entries)
 	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil || !json.Valid(data) || filepath.Ext(entry.Name()) != ".json" {
-			t.Fatalf("invalid stored chunk %s: %v", entry.Name(), err)
+	data, err := os.ReadFile(filepath.Join(dir, "episodes.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
+	if len(lines) != 24 {
+		t.Fatalf("expected 24 complete JSONL records, got %d", len(lines))
+	}
+	ids := make(map[string]bool)
+	for _, line := range lines {
+		var record Episode
+		if err := json.Unmarshal(line, &record); err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestJSONEpisodeStoreRejectsInvalidID(t *testing.T) {
-	dir := t.TempDir()
-	store := &JSONEpisodeStore{Directory: dir}
-	for _, id := range []string{"", "../escaped", "/tmp/escaped", "not-hex"} {
-		if err := store.Save(context.Background(), Episode{ID: id}); err == nil {
-			t.Fatalf("accepted unsafe ID %q", id)
+		if record.Content != "A concurrent observation\nwith a second line" || record.ID == "" || ids[record.ID] {
+			t.Fatalf("corrupted or duplicate record: %+v", record)
 		}
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("invalid records wrote files: %v", err)
+		ids[record.ID] = true
 	}
 }
