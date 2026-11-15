@@ -11,20 +11,38 @@ import (
 	episode "mem/system/1/core/tools/remember_episode"
 )
 
+func envOrDefault(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
 func main() {
 	test := flag.Bool("test", false, "run mcp server in test mode")
+	address := flag.String("addr", envOrDefault("SYSTEM1_ADDR", "0.0.0.0:8080"), "HTTP listen address")
+	dataDirectory := flag.String("data-dir", envOrDefault("SYSTEM1_DATA_DIR", "../../2/data"), "backend data directory containing episodes/, conversations/, and wikis/")
 	flag.Parse()
-	directory := os.Getenv("SYSTEM1_EPISODE_DIR")
-	if directory == "" {
-		directory = "data/episodes"
+
+	directory, err := filepath.Abs(*dataDirectory)
+	if err != nil {
+		log.Fatal(err)
 	}
-	conversationDirectory := os.Getenv("SYSTEM1_CONVERSATION_DIR")
-	if conversationDirectory == "" {
-		conversationDirectory = filepath.Join(filepath.Dir(directory), "conversations")
+	episodeDirectory, err := filepath.Abs(envOrDefault("SYSTEM1_EPISODE_DIR", filepath.Join(directory, "episodes")))
+	if err != nil {
+		log.Fatal(err)
 	}
-	mux := newHTTPHandler(&episode.JSONLEpisodeStore{Directory: directory}, &conversation.JSONLStore{Directory: conversationDirectory}, *test)
-	log.Println("system1 MCP server listening on http://0.0.0.0:8080/mcp")
-	if err := http.ListenAndServe("0.0.0.0:8080", mux); err != nil {
+	conversationDirectory, err := filepath.Abs(envOrDefault("SYSTEM1_CONVERSATION_DIR", filepath.Join(filepath.Dir(episodeDirectory), "conversations")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	episodes := &episode.JSONLEpisodeStore{Directory: episodeDirectory}
+	conversations := &conversation.JSONLStore{Directory: conversationDirectory}
+	mux := newHTTPHandler(episodes, conversations, *test)
+	log.Printf("system1 MCP listening on http://%s/mcp", *address)
+	log.Printf("system1 episodes: %s", filepath.Join(episodeDirectory, "episodes.jsonl"))
+	log.Printf("system1 conversations: %s", conversationDirectory)
+	if err := http.ListenAndServe(*address, mux); err != nil {
 		log.Fatal(err)
 	}
 }

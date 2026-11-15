@@ -1,0 +1,56 @@
+package episode
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+type Episode struct {
+	ID             string    `json:"id"`
+	Content        string    `json:"content"`
+	RecordedAt     time.Time `json:"recorded_at"`
+	ConversationID string    `json:"conversation_id,omitempty"`
+	CapturedAfter  string    `json:"captured_after,omitempty"`
+}
+
+// Query selects evidence, not a group that must be reconciled together.
+type Query struct {
+	IDs            []string   `json:"ids,omitempty" jsonschema:"Only include these episode IDs. Omit to browse."`
+	Query          string     `json:"query,omitempty" jsonschema:"Case-insensitive keyword search; every whitespace-separated word must occur in the content."`
+	ConversationID string     `json:"conversation_id,omitempty" jsonschema:"Only include episodes from this conversation."`
+	Since          *time.Time `json:"since,omitempty" jsonschema:"Include episodes recorded at or after this RFC3339 timestamp."`
+	Until          *time.Time `json:"until,omitempty" jsonschema:"Include episodes recorded at or before this RFC3339 timestamp."`
+	Offset         int        `json:"offset,omitempty" jsonschema:"Skip this many matching episodes. Defaults to zero."`
+	Limit          int        `json:"limit,omitempty" jsonschema:"Maximum episodes to return. Zero or omitted returns all matches; this controls response size only."`
+}
+
+func (q Query) Validate() error {
+	if q.Offset < 0 || q.Limit < 0 {
+		return errors.New("offset and limit must be nonnegative")
+	}
+	if q.Since != nil && q.Until != nil && q.Until.Before(*q.Since) {
+		return errors.New("until must not precede since")
+	}
+	for _, id := range q.IDs {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("episode IDs must not be blank")
+		}
+	}
+	return nil
+}
+
+type Result struct {
+	Episodes       []Episode `json:"episodes"`
+	TotalMatching  int       `json:"total_matching"`
+	MissingIDs     []string  `json:"missing_ids,omitempty"`
+	HasMore        bool      `json:"has_more"`
+	NextOffset     *int      `json:"next_offset,omitempty"`
+	IncompleteTail bool      `json:"incomplete_tail"`
+}
+
+// Reader lets indexed, remote, and file-backed stores provide the same reads.
+type Reader interface {
+	Read(context.Context, Query) (Result, error)
+}
