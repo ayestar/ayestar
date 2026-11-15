@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Codex transcript adapter. Host-specific parsing stays here, outside the store."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = re.compile(r"^mcp__system1__remember$")
+TYPES = {"message", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "web_search_call"}
+
+
+def episode_id(result):
+    if isinstance(result, str):
+        try:
+            return episode_id(json.loads(result))
+        except ValueError:
+            return None
+    if not isinstance(result, dict) or result.get("isError"):
+        return None
+    if all(key in result for key in ("id", "content", "recorded_at")):
+        return result["id"]
+    value = episode_id(result.get("structuredContent"))
+    if value:
+        return value
+    for part in result.get("content", []):
+        if isinstance(part, dict) and part.get("type") == "text":
+            value = episode_id(part.get("text"))
+            if value:
+                return value
+    return None
+
+
+def send(endpoint, payload):
+    request = Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(request, timeout=3) as response:
+        response.read()
+
+
+def capture(hook, state_dir=None, endpoint=None):
+    transcript = hook.get("agent_transcript_path") or hook.get("transcript_path")
+    if not transcript or not Path(transcript).is_file():
+        return
+    transcript = Path(transcript).resolve()
+    if endpoint is None:
+        config = json.loads((ROOT / ".mcp.json").read_text())
+        endpoint = config["mcpServers"]["system1"]["url"].removesuffix("/mcp") + "/capture"
+    # State is only a cursor. The server owns the saved conversation.
+    state_dir = Path(state_dir or Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "system1-capture")
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    key = hashlib.sha256((endpoint + str(transcript)).encode()).hexdigest()
+    state_path = state_dir / (key + ".json")
+    lock_fd = os.open(state_dir / (key + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(lock_fd, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(state_path.read_text()) if state_path.exists() else {}
+
+        def checkpoint():
+            temp = state_path.with_suffix(".tmp")
+            fd = os.open(temp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as out:
+                json.dump(state, out)
+            temp.replace(state_path)
+
+        with transcript.open("rb") as source:
+            offset = state.get("offset", 0)
+            # A replaced/truncated transcript is replayed; stable item IDs deduplicate it.
+            source.seek(max(0, offset - 128))
+            guard = source.read(min(offset, 128))
+            if source.tell() != offset or hashlib.sha256(guard).hexdigest() != state.get("guard"):
+                offset = 0
+                state = {}
+            source.seek(offset)
+            messages = []
+            links = []
+            lines = 0
+
+            def flush():
+                if messages:
+                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": messages})
+                    messages.clear()
+                for link in links:
+                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": [], **link})
+                links.clear()
+                end = source.tell()
+                source.seek(max(0, end - 128))
+                state["guard"] = hashlib.sha256(source.read(min(end, 128))).hexdigest()
+                source.seek(end)
+                state["offset"] = end
+                checkpoint()
+
+            while True:
+                start = source.tell()
+                raw = source.readline()
+                if not raw:
+                    break
+                if not raw.endswith(b"\n"):
+                    source.seek(start)
+                    break  # The host is still writing this line.
+                record = json.loads(raw)
+                payload = record.get("payload", {})
+                kind = record.get("type")
+                if kind == "session_meta":
+                    # Subagent hooks can supply the parent's session_id. Use the transcript ID.
+                    state["conversation_id"] = "codex-" + payload["id"]
+                elif kind == "turn_context":
+                    state["turn_id"] = payload.get("turn_id")
+                elif kind == "event_msg" and payload.get("type") == "item_completed":
+                    item = payload.get("item", {})
+                    if item.get("type") == "McpToolCall" and item.get("server") == "system1" and item.get("tool") == "remember" and item.get("status") == "completed":
+                        identifier = episode_id(item.get("result"))
+                        after = state.setdefault("boundaries", {}).pop(item.get("id"), state.get("last_id"))
+                        if identifier and after:
+                            links.append({"episode_id": identifier, "captured_after": after})
+                elif kind == "response_item" and payload.get("type") in TYPES:
+                    if payload.get("type") == "message" and payload.get("role") not in ("user", "assistant"):
+                        continue
+                    if "conversation_id" not in state:
+                        raise ValueError("transcript has no session metadata")
+                    call_id = payload.get("call_id")
+                    if call_id and TOOL.match(payload.get("name", "")) and payload.get("type") in ("function_call", "custom_tool_call"):
+                        state.setdefault("boundaries", {})[call_id] = state.get("last_id")
+                    elif call_id in state.get("boundaries", {}) and payload.get("type") in ("function_call_output", "custom_tool_call_output"):
+                        identifier = episode_id(payload.get("output"))
+                        if identifier:
+                            after = state["boundaries"].pop(call_id)
+                            if after:
+                                links.append({"episode_id": identifier, "captured_after": after})
+                    item = {k: v for k, v in payload.items() if k != "internal_chat_message_metadata_passthrough"}
+                    item_id = payload.get("id") or "item-" + hashlib.sha256(str(start).encode() + raw).hexdigest()[:32]
+                    messages.append({"id": item_id, "recorded_at": record.get("timestamp", ""), "turn_id": state.get("turn_id", ""), "item": item})
+                    state["last_id"] = item_id
+                lines += 1
+                if lines >= 128:
+                    flush()
+                    lines = 0
+            flush()
+
+
+if __name__ == "__main__":
+    try:
+        capture(json.load(sys.stdin))
+    except Exception as error:
+        # Report the failure without blocking the user's work. The cursor retries later.
+        print("System1 conversation capture failed: " + str(error), file=sys.stderr)
+        sys.exit(1)

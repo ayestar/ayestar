@@ -13,23 +13,23 @@ import (
 const RememberEpisodeName = "remember"
 
 const RememberEpisodeDescription = `
-Save a piece of an ongoing or completed experience worth remembering.
-Can include anything that would likely be helpful to remeber for future sessions.
-Should be modeled by human thinking... you're a human, what important chunks of info would you remeber instinctively?
-Use proactively when the conversation reveals a meaningful observation, decision, concern, or attempt and its result that would help in a future interaction; do not wait for an explicit request to remember.
-Supply a concise account in content. Each call creates a new episodic chunk.
-Preserve uncertainty: a question or contemplated action is not a decision or completed action.
-Chunks are routinely reconciled and processed into long term storage, a process you can trust and don't need to worry about.
+Save a meaningful piece of an ongoing or completed experience: an observation, preference, concern, relationship, developing plan, decision, or attempt and its result.
+Use proactively as meaningful context emerges, including new revelations about a topic already remembered. There is no per-turn quota.
+Supply content as a short, concrete memory note. For example: "Considering a Honda on brother's recommendation; he works on cars."
+Keep the original meaning and degree of certainty. Words such as "considering," "tried," and "decided" express the status; avoid dialogue, conversational narration, and commentary about what has or has not been said.
+Each call creates a new chunk. The system handles IDs, timestamps, conversation references, and later reconciliation. Capture briefly and continue.
 `
 
 type RememberEpisodeInput struct {
-	Content string `json:"content" jsonschema:"What happened, with enough context to understand it later."`
+	Content string `json:"content" jsonschema:"A short, concrete memory note preserving what matters from the experience."`
 }
 
 type Episode struct {
-	ID         string    `json:"id"`
-	Content    string    `json:"content"`
-	RecordedAt time.Time `json:"recorded_at"`
+	ID             string    `json:"id"`
+	Content        string    `json:"content"`
+	RecordedAt     time.Time `json:"recorded_at"`
+	ConversationID string    `json:"conversation_id,omitempty"`
+	CapturedAfter  string    `json:"captured_after,omitempty"`
 }
 
 // abstract store. right now we're using the json episode store

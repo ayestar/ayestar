@@ -1,6 +1,7 @@
 package rememberepisode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,4 +56,66 @@ func (s *JSONLEpisodeStore) Save(ctx context.Context, episode Episode) error {
 		return fmt.Errorf("close episode log: %w", err)
 	}
 	return nil
+}
+
+// LinkConversation fills in integration-supplied context after remember returns.
+// It does not change the episode's content or recording time.
+func (s *JSONLEpisodeStore) LinkConversation(ctx context.Context, id, conversationID, capturedAfter string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := filepath.Join(s.Directory, "episodes.jsonl")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var output bytes.Buffer
+	found := false
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var episode Episode
+		if err := json.Unmarshal(line, &episode); err != nil {
+			return err
+		}
+		if episode.ID == id {
+			if episode.ConversationID != "" {
+				if episode.ConversationID != conversationID {
+					return errors.New("episode already belongs to another conversation")
+				}
+				return nil // A repeated hook must not move the original capture point.
+			}
+			episode.ConversationID = conversationID
+			episode.CapturedAfter = capturedAfter
+			found = true
+		}
+		encoded, err := json.Marshal(episode)
+		if err != nil {
+			return err
+		}
+		output.Write(encoded)
+		output.WriteByte('\n')
+	}
+	if !found {
+		return errors.New("episode not found")
+	}
+	temp, err := os.CreateTemp(s.Directory, ".episodes-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	if _, err = temp.Write(output.Bytes()); err != nil {
+		return err
+	}
+	if err = temp.Sync(); err != nil {
+		return err
+	}
+	if err = temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
 }
