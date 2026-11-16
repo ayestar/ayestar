@@ -9,8 +9,7 @@ import (
 	"os"
 )
 
-// ReadFile reads complete records from a live JSONL file. An unfinished final
-// record is reported separately so a concurrent append is not mistaken for EOF.
+// read a jsonl file into a list of a generic type
 func ReadFile[T any](ctx context.Context, path string) ([]T, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err

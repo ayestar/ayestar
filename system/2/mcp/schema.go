@@ -7,8 +7,6 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// toolSchema keeps the SDK's inferred contract, expressing type unions with
-// anyOf instead of type arrays for clients that require single-type schemas.
 func toolSchema[T any]() *jsonschema.Schema {
 	schema, err := jsonschema.For[T](nil)
 	if err != nil {
@@ -23,8 +21,6 @@ func expandTypeUnions(schema *jsonschema.Schema) {
 	if schema == nil {
 		return
 	}
-	// Visit schema-bearing fields only. Defaults, examples, and other literal
-	// JSON data must not be interpreted or rewritten as schemas.
 	fields := reflect.ValueOf(schema).Elem()
 	for i := 0; i < fields.NumField(); i++ {
 		switch child := fields.Field(i).Interface().(type) {
@@ -52,8 +48,6 @@ func expandTypeUnions(schema *jsonschema.Schema) {
 		if schema.AnyOf == nil {
 			schema.AnyOf = branches
 		} else {
-			// Preserve an existing anyOf as an independent constraint, including an
-			// empty anyOf (which deliberately accepts no values).
 			schema.AllOf = append(schema.AllOf, &jsonschema.Schema{AnyOf: branches})
 		}
 	}

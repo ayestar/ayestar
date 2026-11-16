@@ -8,14 +8,21 @@ import (
 	"mem/system/2/core/dreamer"
 	"mem/system/2/core/episode"
 	getconversationcontext "mem/system/2/core/tools/get_conversation_context"
+	getwiki "mem/system/2/core/tools/get_wiki"
 	readepisodes "mem/system/2/core/tools/read_episodes"
+	savewiki "mem/system/2/core/tools/save_wiki"
+	searchwikis "mem/system/2/core/tools/search_wikis"
+	"mem/system/2/core/wiki"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func newServer(episodes episode.Reader, conversations conversation.Reader) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "system2-dreamer", Version: "0.1.2"}, &mcp.ServerOptions{Instructions: dreamer.Instructions})
+// create new mcp server with tool
+func newServer(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "system2-dreamer", Version: "0.4.0"}, &mcp.ServerOptions{Instructions: dreamer.Instructions})
 	read := readepisodes.Tool{Episodes: episodes, Conversations: conversations}
+
+	// add read_episodes tool
 	mcp.AddTool(server, &mcp.Tool{
 		Name: readepisodes.Name, Description: readepisodes.Description,
 		InputSchema: toolSchema[readepisodes.Input](), OutputSchema: toolSchema[readepisodes.Output](),
@@ -25,6 +32,8 @@ func newServer(episodes episode.Reader, conversations conversation.Reader) *mcp.
 			return nil, output, err
 		})
 	contextTool := getconversationcontext.Tool{Conversations: conversations}
+
+	// add get_conv_context tool
 	mcp.AddTool(server, &mcp.Tool{
 		Name: getconversationcontext.Name, Description: getconversationcontext.Description,
 		InputSchema: toolSchema[getconversationcontext.Input](), OutputSchema: toolSchema[getconversationcontext.Output](),
@@ -33,11 +42,39 @@ func newServer(episodes episode.Reader, conversations conversation.Reader) *mcp.
 			output, err := contextTool.Execute(ctx, input)
 			return nil, output, err
 		})
+	get := getwiki.Tool{Wikis: wikis}
+
+	// add get_wiki tool
+	mcp.AddTool(server, &mcp.Tool{Name: getwiki.Name, Description: getwiki.Description,
+		InputSchema: toolSchema[getwiki.Input](), OutputSchema: toolSchema[getwiki.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input getwiki.Input) (*mcp.CallToolResult, getwiki.Output, error) {
+			output, err := get.Execute(ctx, input)
+			return nil, output, err
+		})
+	search := searchwikis.Tool{Wikis: wikis}
+
+	// add search_wikis tool
+	mcp.AddTool(server, &mcp.Tool{Name: searchwikis.Name, Description: searchwikis.Description,
+		InputSchema: toolSchema[searchwikis.Input](), OutputSchema: toolSchema[searchwikis.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input searchwikis.Input) (*mcp.CallToolResult, searchwikis.Output, error) {
+			output, err := search.Execute(ctx, input)
+			return nil, output, err
+		})
+	save := savewiki.Tool{Wikis: wikis, Episodes: episodes}
+
+	// add save_wiki tool
+	mcp.AddTool(server, &mcp.Tool{Name: savewiki.Name, Description: savewiki.Description,
+		InputSchema: toolSchema[savewiki.Input](), OutputSchema: toolSchema[savewiki.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input savewiki.Input) (*mcp.CallToolResult, savewiki.Output, error) {
+			output, err := save.Execute(ctx, input)
+			return nil, output, err
+		})
 	return server
 }
 
-func newHTTPHandler(episodes episode.Reader, conversations conversation.Reader) http.Handler {
-	server := newServer(episodes, conversations)
+// creates a mcp server wrapped in an http handler
+func newHTTPHandler(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store) http.Handler {
+	server := newServer(episodes, conversations, wikis)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	return mux

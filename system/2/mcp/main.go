@@ -9,6 +9,7 @@ import (
 
 	"mem/system/2/core/conversation"
 	"mem/system/2/core/episode"
+	"mem/system/2/core/wiki"
 )
 
 func envOrDefault(name, fallback string) string {
@@ -26,12 +27,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	// setup stores
 	episodes := &episode.JSONLStore{Path: filepath.Join(directory, "episodes", "episodes.jsonl")}
 	conversations := &conversation.JSONLStore{Directory: filepath.Join(directory, "conversations")}
+	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis")}
 	log.Printf("system2 MCP listening on http://%s/mcp", *address)
 	log.Printf("system2 episodes: %s", episodes.Path)
 	log.Printf("system2 conversations: %s", conversations.Directory)
-	if err := http.ListenAndServe(*address, newHTTPHandler(episodes, conversations)); err != nil {
+	log.Printf("system2 wikis: %s", wikis.Directory)
+	if err := http.ListenAndServe(*address, newHTTPHandler(episodes, conversations, wikis)); err != nil {
 		log.Fatal(err)
 	}
 }

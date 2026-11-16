@@ -10,10 +10,9 @@ import (
 	"mem/system/2/core/internal/jsonl"
 )
 
-// JSONLStore reads System1's episode format without modifying the source.
-// Reads are fresh: an append or provenance update is visible on the next call.
 type JSONLStore struct{ Path string }
 
+// read episodes from the jsonl store and perform key word search with applied filters
 func (s *JSONLStore) Read(ctx context.Context, q Query) (Result, error) {
 	if err := q.Validate(); err != nil {
 		return Result{}, err
@@ -25,13 +24,10 @@ func (s *JSONLStore) Read(ctx context.Context, q Query) (Result, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Result{}, fmt.Errorf("read episodes: %w", err)
 	}
-	ids := make(map[string]bool, len(q.IDs))
-	for _, id := range q.IDs {
-		ids[id] = true
-	}
 	seen := make(map[string]bool, len(records))
-	matches := make([]Episode, 0)
-	words := strings.Fields(strings.ToLower(q.Query))
+
+	// count how many times a id prefix appears in retrieved episodes
+	prefixCounts := make(map[string]int, len(records))
 	for _, record := range records {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -43,7 +39,25 @@ func (s *JSONLStore) Read(ctx context.Context, q Query) (Result, error) {
 			return Result{}, fmt.Errorf("duplicate episode ID: %s", record.ID)
 		}
 		seen[record.ID] = true
-		if len(ids) > 0 && !ids[record.ID] {
+		prefixCounts[citationPrefix(record.ID)]++
+	}
+	resolved, missing, err := ResolveIDs(q.IDs, records)
+	if err != nil {
+		return Result{}, err
+	}
+	wanted := make(map[string]bool, len(resolved))
+	for _, id := range resolved {
+		wanted[id] = true
+	}
+	matches := make([]Episode, 0)
+
+	// split query into words
+	words := strings.Fields(strings.ToLower(q.Query))
+	for _, record := range records {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		if len(q.IDs) > 0 && !wanted[record.ID] {
 			continue
 		}
 		if q.ConversationID != "" && record.ConversationID != q.ConversationID {
@@ -64,15 +78,17 @@ func (s *JSONLStore) Read(ctx context.Context, q Query) (Result, error) {
 			}
 		}
 		if matched {
+			ref := citationPrefix(record.ID)
+			if prefixCounts[ref] > 1 {
+				ref = record.ID
+			}
+			record.Citation = "episode:" + ref
 			matches = append(matches, record)
 		}
 	}
 	result := Result{TotalMatching: len(matches), IncompleteTail: incomplete}
-	for _, id := range q.IDs {
-		if !seen[id] {
-			result.MissingIDs = append(result.MissingIDs, id)
-			seen[id] = true
-		}
+	if len(missing) > 0 {
+		result.MissingIDs = missing
 	}
 	start := min(q.Offset, len(matches))
 	count := len(matches) - start

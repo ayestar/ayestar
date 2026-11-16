@@ -10,14 +10,14 @@ import (
 type Episode struct {
 	ID             string    `json:"id"`
 	Content        string    `json:"content"`
+	Citation       string    `json:"citation,omitempty" jsonschema:"Ready-to-use episode citation for a wiki footnote definition. Copy this value verbatim; the backend resolves it to the full episode ID when saving."`
 	RecordedAt     time.Time `json:"recorded_at"`
 	ConversationID string    `json:"conversation_id,omitempty"`
 	CapturedAfter  string    `json:"captured_after,omitempty"`
 }
 
-// Query selects evidence, not a group that must be reconciled together.
 type Query struct {
-	IDs            []string   `json:"ids,omitempty" jsonschema:"Only include these episode IDs. Omit to browse."`
+	IDs            []string   `json:"ids,omitempty" jsonschema:"Only include these full episode IDs or unique ID prefixes of at least eight characters. Omit to browse. Ambiguous prefixes are rejected."`
 	Query          string     `json:"query,omitempty" jsonschema:"Case-insensitive keyword search; every whitespace-separated word must occur in the content."`
 	ConversationID string     `json:"conversation_id,omitempty" jsonschema:"Only include episodes from this conversation."`
 	Since          *time.Time `json:"since,omitempty" jsonschema:"Include episodes recorded at or after this RFC3339 timestamp."`
@@ -50,7 +50,6 @@ type Result struct {
 	IncompleteTail bool      `json:"incomplete_tail"`
 }
 
-// Reader lets indexed, remote, and file-backed stores provide the same reads.
 type Reader interface {
 	Read(context.Context, Query) (Result, error)
 }

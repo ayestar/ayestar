@@ -1,0 +1,115 @@
+package wiki
+
+import (
+	"context"
+	"errors"
+	"regexp"
+)
+
+var (
+	ErrConflict = errors.New("wiki fingerprint conflict")
+	validID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$`)
+)
+
+func ValidateID(id string) error {
+	if !validID.MatchString(id) {
+		return errors.New("wiki ID must contain only letters, digits, hyphens, or underscores and start with a letter or digit")
+	}
+	return nil
+}
+
+type Section struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Fingerprint string `json:"-"`
+	Text        string `json:"-"`
+}
+
+type Link struct {
+	WikiID          string `json:"wiki_id"`
+	Label           string `json:"label"`
+	SourceSectionID string `json:"source_section_id"`
+	TargetSection   string `json:"target_section,omitempty"`
+	Exists          bool   `json:"exists"`
+}
+
+type Backlink struct {
+	WikiID     string   `json:"wiki_id"`
+	Title      string   `json:"title"`
+	SectionIDs []string `json:"section_ids"`
+}
+
+type Wiki struct {
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Content     string     `json:"content"`
+	Fingerprint string     `json:"-"`
+	Sections    []Section  `json:"sections"`
+	EpisodeIDs  []string   `json:"episode_ids"`
+	Links       []Link     `json:"links"`
+	Backlinks   []Backlink `json:"backlinks"`
+}
+
+type GetResult struct {
+	Wikis      []Wiki   `json:"wikis"`
+	MissingIDs []string `json:"missing_ids,omitempty"`
+}
+
+type SearchQuery struct {
+	Query  string `json:"query" jsonschema:"Words to search for in wiki titles, leads, and individual sections. The current file backend uses case-insensitive keyword search."`
+	Limit  int    `json:"limit,omitempty" jsonschema:"Maximum matching wikis to return. Zero or omitted returns all matches."`
+	Offset int    `json:"offset,omitempty" jsonschema:"Skip this many matching wikis. Defaults to zero."`
+}
+
+type SectionMatch struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Score int    `json:"score"`
+}
+
+type Match struct {
+	Wiki     Wiki           `json:"wiki"`
+	Sections []SectionMatch `json:"sections"`
+	Score    int            `json:"score"`
+}
+
+type SearchResult struct {
+	Method        string  `json:"method"`
+	Matches       []Match `json:"matches"`
+	TotalMatching int     `json:"total_matching"`
+	HasMore       bool    `json:"has_more"`
+	NextOffset    *int    `json:"next_offset,omitempty"`
+}
+
+type Change struct {
+	ID                  string `json:"id" jsonschema:"Stable wiki ID. Existing IDs remain unchanged even when the title changes."`
+	Content             string `json:"content" jsonschema:"Complete Markdown starting with # Title and a lead. Use unique ## section labels and cite episodes with [^label] and [^label]: episode:ID. Omit YAML frontmatter and the derived Backlinks section."`
+	ExpectedFingerprint string `json:"-"`
+}
+
+type SaveResult struct {
+	Wiki            Wiki     `json:"wiki"`
+	Created         bool     `json:"created"`
+	Changed         bool     `json:"changed"`
+	ChangedSections []string `json:"changed_sections"`
+	RemovedSections []string `json:"removed_sections"`
+}
+
+type Reader interface {
+	Get(context.Context, []string) (GetResult, error)
+}
+type Searcher interface {
+	Search(context.Context, SearchQuery) (SearchResult, error)
+}
+type Writer interface {
+	Save(context.Context, Change) (SaveResult, error)
+}
+type ReadWriter interface {
+	Reader
+	Writer
+}
+
+type Store interface {
+	ReadWriter
+	Searcher
+}
