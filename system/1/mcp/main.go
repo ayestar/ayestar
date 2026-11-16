@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 
 	"mem/system/1/core/conversation"
 	episode "mem/system/1/core/tools/remember_episode"
+	archive "mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
 )
 
 func envOrDefault(name, fallback string) string {
@@ -38,10 +41,20 @@ func main() {
 	}
 	episodes := &episode.JSONLEpisodeStore{Directory: episodeDirectory}
 	conversations := &conversation.JSONLStore{Directory: conversationDirectory}
-	mux := newHTTPHandler(episodes, conversations, *test)
+	pendingEpisodes := &pending.FileStore{
+		Path:     filepath.Join(episodeDirectory, "pending.json"),
+		Episodes: &archive.JSONLStore{Path: filepath.Join(episodeDirectory, "episodes.jsonl")},
+	}
+
+	//refill pending
+	if _, err := pendingEpisodes.List(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+	mux := newHTTPHandler(episodes, conversations, pendingEpisodes, *test)
 	log.Printf("system1 MCP listening on http://%s/mcp", *address)
 	log.Printf("system1 episodes: %s", filepath.Join(episodeDirectory, "episodes.jsonl"))
 	log.Printf("system1 conversations: %s", conversationDirectory)
+	log.Printf("system1 pending episodes: %s", pendingEpisodes.Path)
 	if err := http.ListenAndServe(*address, mux); err != nil {
 		log.Fatal(err)
 	}

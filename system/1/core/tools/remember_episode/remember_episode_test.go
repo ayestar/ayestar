@@ -108,8 +108,8 @@ func TestJSONLEpisodeStoreConcurrentWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "episodes.jsonl" {
-		t.Fatalf("expected one JSONL file, got %v", entries)
+	if len(entries) != 2 {
+		t.Fatalf("expected the JSONL archive and its lock file, got %v", entries)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "episodes.jsonl"))
 	if err != nil {

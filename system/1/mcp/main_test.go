@@ -4,12 +4,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"mem/system/1/core/conversation"
 	episode "mem/system/1/core/tools/remember_episode"
+	archive "mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -90,5 +95,80 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 		if err == nil && !result.IsError {
 			t.Fatalf("invalid input succeeded: %v", args)
 		}
+	}
+}
+
+type failingEnqueuer struct{}
+
+func (failingEnqueuer) Enqueue(context.Context, string) error {
+	return errors.New("pending temporarily unavailable")
+}
+
+func TestRememberHTTPQueuesEvidenceAndRecoversInterruptedEnqueue(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	episodes := &episode.JSONLEpisodeStore{Directory: filepath.Join(dir, "episodes")}
+	reader := &archive.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")}
+	queue := &pending.FileStore{Path: filepath.Join(episodes.Directory, "pending.json"), Episodes: reader}
+	conversations := &conversation.JSONLStore{Directory: filepath.Join(dir, "conversations")}
+	connect := func(enqueuer episode.Enqueuer) *mcp.ClientSession {
+		t.Helper()
+		server := httptest.NewServer(newHTTPHandler(episodes, conversations, enqueuer, false))
+		t.Cleanup(server.Close)
+		client := mcp.NewClient(&mcp.Implementation{Name: "pending-test", Version: "1"}, nil)
+		session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		return session
+	}
+	session := connect(queue)
+	listed, err := session.ListTools(ctx, nil)
+	if err != nil || len(listed.Tools) != 1 || listed.Tools[0].Name != "remember" {
+		t.Fatalf("pending storage changed the public tool surface: %+v %v", listed, err)
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "remember", Arguments: map[string]any{"content": "A stored and queued observation."}})
+	if err != nil || result.IsError {
+		t.Fatalf("remember failed: %+v %v", result, err)
+	}
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved episode.Episode
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := queue.List(ctx)
+	if err != nil || len(refs) != 1 || refs[0].EpisodeID != saved.ID || !refs[0].RecordedAt.Equal(saved.RecordedAt) {
+		t.Fatalf("successful remember was not queued: %+v %v", refs, err)
+	}
+	claim, err := queue.Claim(ctx, []string{saved.ID}, "dreamer", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Complete(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := reader.Read(ctx, archive.Query{IDs: []string{saved.ID}})
+	if err != nil || len(archived.Episodes) != 1 || archived.Episodes[0].Content != saved.Content {
+		t.Fatalf("completion removed the source: %+v %v", archived, err)
+	}
+	// The failure is after the durable archive write, before enqueue succeeds.
+	broken := connect(failingEnqueuer{})
+	failed, err := broken.CallTool(ctx, &mcp.CallToolParams{Name: "remember", Arguments: map[string]any{"content": "Evidence saved before enqueue failed."}})
+	if err != nil || !failed.IsError {
+		t.Fatalf("enqueue failure was reported as success: %+v %v", failed, err)
+	}
+	reopened := &pending.FileStore{Path: queue.Path, Episodes: reader}
+	recovered, err := reopened.List(ctx)
+	if err != nil || len(recovered) != 1 || recovered[0].EpisodeID == saved.ID {
+		t.Fatalf("unprocessed evidence was lost or completed evidence resurrected: %+v %v", recovered, err)
+	}
+	all, err := reader.Read(ctx, archive.Query{})
+	if err != nil || len(all.Episodes) != 2 || all.Episodes[1].ID != recovered[0].EpisodeID {
+		t.Fatalf("recovery changed archived episodes: %+v %v", all, err)
 	}
 }

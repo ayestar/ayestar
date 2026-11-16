@@ -39,8 +39,8 @@ func newServer(store episode.EpisodeStore, test_mode bool) *mcp.Server {
 	return server
 }
 
-func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations conversation.Store, test bool) http.Handler {
-	server := newServer(episodes, test)
+func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations conversation.Store, pending episode.Enqueuer, test bool) http.Handler {
+	server := newServer(&episode.QueuedStore{Archive: episodes, Pending: pending}, test)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server

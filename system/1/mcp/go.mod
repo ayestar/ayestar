@@ -5,11 +5,15 @@ go 1.25.0
 require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	mem/system/1/core v0.0.0
+	mem/system/2/core v0.0.0
 )
 
 replace mem/system/1/core => ../core
 
+replace mem/system/2/core => ../../2/core
+
 require (
+	github.com/gofrs/flock v0.12.1 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect

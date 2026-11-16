@@ -15,6 +15,8 @@ import (
 
 	"mem/system/1/core/conversation"
 	episode "mem/system/1/core/tools/remember_episode"
+	archive "mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
 )
 
 // Exercise the actual Python adapter and HTTP handler together, without a model.
@@ -22,7 +24,8 @@ func TestCodexCaptureAndEpisodeContext(t *testing.T) {
 	dir := t.TempDir()
 	episodes := &episode.JSONLEpisodeStore{Directory: filepath.Join(dir, "episodes")}
 	conversations := &conversation.JSONLStore{Directory: filepath.Join(dir, "conversations")}
-	handler := newHTTPHandler(episodes, conversations, false)
+	pendingEpisodes := &pending.FileStore{Path: filepath.Join(episodes.Directory, "pending.json"), Episodes: &archive.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")}}
+	handler := newHTTPHandler(episodes, conversations, pendingEpisodes, false)
 	var offline atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if offline.Load() {

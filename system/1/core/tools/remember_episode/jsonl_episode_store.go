@@ -10,62 +10,112 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"time"
+
+	"github.com/gofrs/flock"
 )
 
 type JSONLEpisodeStore struct {
 	Directory string
-	mu        sync.Mutex
+}
+
+func (s *JSONLEpisodeStore) lock(ctx context.Context) (func(), error) {
+	if strings.TrimSpace(s.Directory) == "" {
+		return nil, errors.New("episode directory is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.Directory, 0700); err != nil {
+		return nil, err
+	}
+	lock := flock.New(filepath.Join(s.Directory, ".episodes.lock"), flock.SetPermissions(0600))
+	acquired, err := lock.TryLockContext(ctx, 10*time.Millisecond)
+	if err != nil || !acquired {
+		_ = lock.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("could not acquire episode archive lock")
+	}
+	return func() { _ = lock.Close() }, nil
 }
 
 func (s *JSONLEpisodeStore) Save(ctx context.Context, episode Episode) error {
-	if err := ctx.Err(); err != nil {
+	if episode.ID == "" || strings.TrimSpace(episode.Content) == "" || episode.RecordedAt.IsZero() {
+		return errors.New("episode ID, content, and recording time are required")
+	}
+	unlock, err := s.lock(ctx)
+	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(s.Directory) == "" {
-		return errors.New("episode directory is required")
+	defer unlock()
+	path := filepath.Join(s.Directory, "episodes.jsonl")
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	data, err := json.Marshal(episode)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	validEnd := int64(0)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var previous Episode
+		err := decoder.Decode(&previous)
+		if errors.Is(err, io.EOF) {
+			validEnd = int64(len(data))
+			break
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read episode log: %w", err)
+		}
+		validEnd = decoder.InputOffset()
+		if previous.ID == episode.ID {
+			if previous.Content != episode.Content || !previous.RecordedAt.Equal(episode.RecordedAt) {
+				return errors.New("episode ID already has different content or recording time")
+			}
+			return nil
+		}
+	}
+	encoded, err := json.Marshal(episode)
 	if err != nil {
 		return fmt.Errorf("encode episode: %w", err)
 	}
-	data = append(data, '\n')
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
+	encoded = append(encoded, '\n')
+	if validEnd > 0 && data[validEnd-1] != '\n' {
+		encoded = append([]byte{'\n'}, encoded...)
 	}
-	if err := os.MkdirAll(s.Directory, 0700); err != nil {
-		return fmt.Errorf("create episode directory: %w", err)
-	}
-	file, err := os.OpenFile(filepath.Join(s.Directory, "episodes.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return fmt.Errorf("open episode log: %w", err)
 	}
 	defer file.Close()
-	if n, err := file.Write(data); err != nil {
+	if validEnd < int64(len(data)) {
+		if err := file.Truncate(validEnd); err != nil {
+			return err
+		}
+	}
+	if n, err := file.Write(encoded); err != nil {
 		return fmt.Errorf("append episode: %w", err)
-	} else if n != len(data) {
+	} else if n != len(encoded) {
 		return fmt.Errorf("append episode: %w", io.ErrShortWrite)
 	}
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("sync episode log: %w", err)
 	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close episode log: %w", err)
-	}
-	return nil
+	return file.Close()
 }
 
-// LinkConversation fills in integration-supplied context after remember returns.
-// It does not change the episode's content or recording time.
 func (s *JSONLEpisodeStore) LinkConversation(ctx context.Context, id, conversationID, capturedAfter string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	unlock, err := s.lock(ctx)
+	if err != nil {
 		return err
 	}
+	defer unlock()
 	path := filepath.Join(s.Directory, "episodes.jsonl")
 	data, err := os.ReadFile(path)
 	if err != nil {
