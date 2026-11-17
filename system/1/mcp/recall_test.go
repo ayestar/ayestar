@@ -94,7 +94,7 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 	}
 
 	var found searchwikis.Output
-	call("ponder", map[string]any{"query": "sleep"}, &found)
+	call("recall", map[string]any{"query": "sleep"}, &found)
 	if found.Method != "keyword" || len(found.Matches) != 1 {
 		t.Fatalf("unexpected search result: %+v", found)
 	}

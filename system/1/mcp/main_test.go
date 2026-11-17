@@ -143,7 +143,7 @@ func TestRememberHTTPQueuesEvidenceAndRecoversInterruptedEnqueue(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"get_conversation", "get_episode", "get_wiki", "ponder", "remember"}) {
+	if !slices.Equal(names, []string{"get_conversation", "get_episode", "get_wiki", "recall", "remember"}) {
 		t.Fatalf("unexpected System1 tools: %v", names)
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "remember", Arguments: map[string]any{"content": "A stored and queued observation."}})

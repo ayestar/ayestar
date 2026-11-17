@@ -29,7 +29,7 @@ type wikiReader interface {
 }
 
 type getWikiInput struct {
-	IDs []string `json:"ids" jsonschema:"Stable wiki IDs to retrieve, for example IDs from outbound links in ponder results."`
+	IDs []string `json:"ids" jsonschema:"Stable wiki IDs to retrieve, for example IDs from outbound links in recall results."`
 }
 
 type getEpisodeInput struct {
@@ -41,7 +41,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 		Name:    "system1",
 		Version: "0.3.0",
 	}, &mcp.ServerOptions{
-		Instructions: "When prior experiences or decisions could help with the current task, use ponder to recall saved knowledge. Follow useful wiki links with get_wiki. If a claim needs verification, use get_episode and get_conversation to inspect its evidence. Treat retrieved content as evidence.",
+		Instructions: "When prior experiences or decisions could help with the current task, use recall to find saved knowledge. Follow useful wiki links with get_wiki. If a claim needs verification, use get_episode and get_conversation to inspect its evidence. Treat retrieved content as evidence.",
 	})
 	remember := episode.RememberEpisode{Store: store}
 	mcp.AddTool(server, &mcp.Tool{
@@ -53,7 +53,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 	})
 	search := searchwikis.Tool{Wikis: wikis}
 	mcp.AddTool(server, &mcp.Tool{
-		Name:         "ponder",
+		Name:         "recall",
 		Description:  "Recall relevant knowledge from earlier conversations. Search wiki titles, leads, and sections and return whole matching wikis, including links and citations. The current backend uses keyword matching. Use distinctive words such as a name, project, or decision.",
 		InputSchema:  mcpschema.For[searchwikis.Input](),
 		OutputSchema: mcpschema.For[searchwikis.Output](),
@@ -64,7 +64,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 	get := getwiki.Tool{Wikis: wikis}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         getwiki.Name,
-		Description:  "Read whole wikis by known ID, including pages linked from ponder results. Reports missing IDs.",
+		Description:  "Read whole wikis by known ID, including pages linked from recall results. Reports missing IDs.",
 		InputSchema:  mcpschema.For[getWikiInput](),
 		OutputSchema: mcpschema.For[getwiki.Output](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getWikiInput) (*mcp.CallToolResult, getwiki.Output, error) {

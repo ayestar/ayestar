@@ -1,14 +1,34 @@
 ---
 name: system1-memory
-description: Capture meaningful experiences and context using system1, including observations, preferences, concerns, relationships, developing plans, decisions, and outcomes.
+description: Remember meaningful experiences and bring them to mind when they can help.
 ---
 
 # System1 memory
 
+Memory is setup and managed behind your back, without you needing to worry about it.  
+This system gives you the tools you need to interact with the memory system.
+
+## Recall
+
+Use `recall` to search your memories. This tool should be second nature to use.
+Do you think knowing what came before could help with what you're doing
+now? You might pick up where you left off on a project, remember why a
+decision was made, or take someone's preferences into account. Use this tool like a person daydreams.
+The query is up to you as this tool searches across both keyword and semantic similarity. This searches against your long term memory, structured using maintained wikis.
+If a wiki is retrieved, it will include information, context, and links to other wikis, as well as the underlying episodic memories used to create the wiki.
+
+This plugin also provides tools that allow you to "go down that rabbit hole"... following wikies, episodes, and even the underlying raw conversation.
+
+If a memory links to another one that could help, follow it with `get_wiki`.
+When you need to check a detail, `get_episode` shows what was remembered and
+`get_conversation` takes you back to the original exchange.
+
+## Capture meaningful experiences
+
 Use `remember` on the `system1` MCP server as meaningful experiences and context
-emerge. Capture what would matter later: observations, preferences, concerns,
+emerge. Capture what would matter later to you, other agents, or humans: observations, preferences, concerns,
 personal circumstances, relationships, developing plans, decisions, and outcomes.
-Do not wait for an explicit request to remember.
+Do not wait for an explicit request to remember. This should be second nature.
 
 Let the experience set the timing and boundaries. Related details can span
 several messages. New revelations can deserve capture even when the topic was
