@@ -3,13 +3,20 @@ package main
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"mem/system/2/core/conversation"
 	"mem/system/2/core/dreamer"
 	"mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
+	claimepisodes "mem/system/2/core/tools/claim_episodes"
+	completeepisodes "mem/system/2/core/tools/complete_episodes"
 	getconversationcontext "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
+	listpendingepisodes "mem/system/2/core/tools/list_pending_episodes"
 	readepisodes "mem/system/2/core/tools/read_episodes"
+	releaseepisodes "mem/system/2/core/tools/release_episodes"
+	renewepisodeclaim "mem/system/2/core/tools/renew_episode_claim"
 	savewiki "mem/system/2/core/tools/save_wiki"
 	searchwikis "mem/system/2/core/tools/search_wikis"
 	"mem/system/2/core/wiki"
@@ -18,8 +25,8 @@ import (
 )
 
 // create new mcp server with tool
-func newServer(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "system2-dreamer", Version: "0.4.0"}, &mcp.ServerOptions{Instructions: dreamer.Instructions})
+func newServer(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store, work pending.Store, claimLifetime time.Duration) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "system2-dreamer", Version: "0.5.0"}, &mcp.ServerOptions{Instructions: dreamer.Instructions})
 	read := readepisodes.Tool{Episodes: episodes, Conversations: conversations}
 
 	// add read_episodes tool
@@ -69,12 +76,49 @@ func newServer(episodes episode.Reader, conversations conversation.Reader, wikis
 			output, err := save.Execute(ctx, input)
 			return nil, output, err
 		})
+	list := listpendingepisodes.Tool{Pending: work}
+	mcp.AddTool(server, &mcp.Tool{Name: listpendingepisodes.Name, Description: listpendingepisodes.Description,
+		InputSchema: toolSchema[listpendingepisodes.Input](), OutputSchema: toolSchema[listpendingepisodes.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input listpendingepisodes.Input) (*mcp.CallToolResult, listpendingepisodes.Output, error) {
+			output, err := list.Execute(ctx, input)
+			return nil, output, err
+		})
+	// Owner is a server label; the backend-issued claim ID distinguishes workers.
+	const owner = "dreamer"
+	claim := claimepisodes.Tool{Pending: work, Owner: owner, Lifetime: claimLifetime}
+	mcp.AddTool(server, &mcp.Tool{Name: claimepisodes.Name, Description: claimepisodes.Description,
+		InputSchema: toolSchema[claimepisodes.Input](), OutputSchema: toolSchema[claimepisodes.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input claimepisodes.Input) (*mcp.CallToolResult, claimepisodes.Output, error) {
+			output, err := claim.Execute(ctx, input)
+			return nil, output, err
+		})
+	renew := renewepisodeclaim.Tool{Pending: work, Owner: owner, Lifetime: claimLifetime}
+	mcp.AddTool(server, &mcp.Tool{Name: renewepisodeclaim.Name, Description: renewepisodeclaim.Description,
+		InputSchema: toolSchema[renewepisodeclaim.Input](), OutputSchema: toolSchema[renewepisodeclaim.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input renewepisodeclaim.Input) (*mcp.CallToolResult, renewepisodeclaim.Output, error) {
+			output, err := renew.Execute(ctx, input)
+			return nil, output, err
+		})
+	complete := completeepisodes.Tool{Pending: work, Owner: owner}
+	mcp.AddTool(server, &mcp.Tool{Name: completeepisodes.Name, Description: completeepisodes.Description,
+		InputSchema: toolSchema[completeepisodes.Input](), OutputSchema: toolSchema[completeepisodes.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input completeepisodes.Input) (*mcp.CallToolResult, completeepisodes.Output, error) {
+			output, err := complete.Execute(ctx, input)
+			return nil, output, err
+		})
+	release := releaseepisodes.Tool{Pending: work, Owner: owner}
+	mcp.AddTool(server, &mcp.Tool{Name: releaseepisodes.Name, Description: releaseepisodes.Description,
+		InputSchema: toolSchema[releaseepisodes.Input](), OutputSchema: toolSchema[releaseepisodes.Output]()},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input releaseepisodes.Input) (*mcp.CallToolResult, releaseepisodes.Output, error) {
+			output, err := release.Execute(ctx, input)
+			return nil, output, err
+		})
 	return server
 }
 
 // creates a mcp server wrapped in an http handler
-func newHTTPHandler(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store) http.Handler {
-	server := newServer(episodes, conversations, wikis)
+func newHTTPHandler(episodes episode.Reader, conversations conversation.Reader, wikis wiki.Store, work pending.Store, claimLifetime time.Duration) http.Handler {
+	server := newServer(episodes, conversations, wikis, work, claimLifetime)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	return mux

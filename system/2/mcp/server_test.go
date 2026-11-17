@@ -14,6 +14,7 @@ import (
 	"mem/system/2/core/conversation"
 	"mem/system/2/core/dreamer"
 	"mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
 	getconversationcontext "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
 	readepisodes "mem/system/2/core/tools/read_episodes"
@@ -43,7 +44,9 @@ func TestDreamerToolsOverHTTP(t *testing.T) {
 	if err := os.WriteFile(conversationPath, conversationData, 0600); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newHTTPHandler(&episode.JSONLStore{Path: episodePath}, &conversation.JSONLStore{Directory: dir}, &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}))
+	reader := &episode.JSONLStore{Path: episodePath}
+	work := &pending.FileStore{Path: filepath.Join(dir, "pending.json"), Episodes: reader}
+	server := httptest.NewServer(newHTTPHandler(reader, &conversation.JSONLStore{Directory: dir}, &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}, work, time.Minute))
 	defer server.Close()
 	client := mcp.NewClient(&mcp.Implementation{Name: "dreamer-test", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
@@ -78,6 +81,26 @@ func TestDreamerToolsOverHTTP(t *testing.T) {
 				t.Fatalf("save_wiki exposed backend bookkeeping: %s", data)
 			}
 		}
+		// Pending operations expose only selection and the backend-issued claim ID.
+		if tool.Name == "claim_episodes" || tool.Name == "renew_episode_claim" || tool.Name == "complete_episodes" || tool.Name == "release_episodes" {
+			encoded, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var schema struct {
+				Properties map[string]any `json:"properties"`
+			}
+			if err := json.Unmarshal(encoded, &schema); err != nil {
+				t.Fatal(err)
+			}
+			count := 2
+			if tool.Name == "claim_episodes" {
+				count = 1
+			}
+			if len(schema.Properties) != count || schema.Properties["ids"] == nil || (count == 2 && schema.Properties["claim_id"] == nil) {
+				t.Fatalf("%s exposes bookkeeping inputs: %s", tool.Name, encoded)
+			}
+		}
 		// Check the actual schemas sent over tools/list, including nested output fields.
 		t.Run(tool.Name+" schemas", func(t *testing.T) {
 			assertSingleTypes(t, tool.InputSchema)
@@ -91,7 +114,7 @@ func TestDreamerToolsOverHTTP(t *testing.T) {
 			}
 		})
 	}
-	if len(names) != 5 || !names[readepisodes.Name] || !names[getconversationcontext.Name] || !names[getwiki.Name] || !names[searchwikis.Name] || !names[savewiki.Name] {
+	if len(names) != 10 || !names["list_pending_episodes"] || !names["claim_episodes"] || !names["renew_episode_claim"] || !names["complete_episodes"] || !names["release_episodes"] || !names[readepisodes.Name] || !names[getconversationcontext.Name] || !names[getwiki.Name] || !names[searchwikis.Name] || !names[savewiki.Name] {
 		t.Fatalf("wrong tool registration: %v", names)
 	}
 	call := func(name string, args map[string]any, output any) {
@@ -226,7 +249,9 @@ func TestEpisodeCitationRecoveryOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	wikiDir := filepath.Join(dir, "wikis")
-	server := httptest.NewServer(newHTTPHandler(&episode.JSONLStore{Path: episodePath}, &conversation.JSONLStore{Directory: dir}, &wiki.FileStore{Directory: wikiDir}))
+	reader := &episode.JSONLStore{Path: episodePath}
+	work := &pending.FileStore{Path: filepath.Join(dir, "pending.json"), Episodes: reader}
+	server := httptest.NewServer(newHTTPHandler(reader, &conversation.JSONLStore{Directory: dir}, &wiki.FileStore{Directory: wikiDir}, work, time.Minute))
 	defer server.Close()
 	client := mcp.NewClient(&mcp.Implementation{Name: "citation-test", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
