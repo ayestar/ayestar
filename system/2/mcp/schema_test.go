@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"mem/system/2/core/tools/mcpschema"
+
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -57,7 +59,7 @@ func TestTypeUnionRewritePreservesContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			converted := tc.schema.CloneSchemas()
-			expandTypeUnions(converted)
+			mcpschema.ExpandTypeUnions(converted)
 			assertSingleTypes(t, converted)
 			after, err := converted.Resolve(nil)
 			if err != nil {
@@ -79,7 +81,7 @@ func TestTypeUnionRewritePreservesContract(t *testing.T) {
 	schema := &jsonschema.Schema{Types: []string{"null", "object"}, Description: "Keep this description.", Default: json.RawMessage(`{"type":["example","data"]}`), Examples: []any{map[string]any{"type": []string{"example"}}}}
 	oldDefault := string(schema.Default)
 	oldExamples, _ := json.Marshal(schema.Examples)
-	expandTypeUnions(schema)
+	mcpschema.ExpandTypeUnions(schema)
 	newExamples, _ := json.Marshal(schema.Examples)
 	if string(schema.Default) != oldDefault || string(oldExamples) != string(newExamples) || schema.Description != "Keep this description." {
 		t.Fatal("schema conversion changed literal metadata")

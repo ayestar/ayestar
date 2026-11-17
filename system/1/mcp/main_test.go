@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	episode "mem/system/1/core/tools/remember_episode"
 	archive "mem/system/2/core/episode"
 	"mem/system/2/core/episode/pending"
+	"mem/system/2/core/wiki"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,7 +25,7 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	server := newServer(&episode.JSONLEpisodeStore{Directory: dir}, false)
+	server := newServer(&episode.JSONLEpisodeStore{Directory: dir}, &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}, false)
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {
@@ -114,7 +116,7 @@ func TestRememberHTTPQueuesEvidenceAndRecoversInterruptedEnqueue(t *testing.T) {
 	conversations := &conversation.JSONLStore{Directory: filepath.Join(dir, "conversations")}
 	connect := func(enqueuer episode.Enqueuer) *mcp.ClientSession {
 		t.Helper()
-		server := httptest.NewServer(newHTTPHandler(episodes, conversations, enqueuer, false))
+		server := httptest.NewServer(newHTTPHandler(episodes, conversations, enqueuer, &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}, false))
 		t.Cleanup(server.Close)
 		client := mcp.NewClient(&mcp.Implementation{Name: "pending-test", Version: "1"}, nil)
 		session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
@@ -126,8 +128,16 @@ func TestRememberHTTPQueuesEvidenceAndRecoversInterruptedEnqueue(t *testing.T) {
 	}
 	session := connect(queue)
 	listed, err := session.ListTools(ctx, nil)
-	if err != nil || len(listed.Tools) != 1 || listed.Tools[0].Name != "remember" {
-		t.Fatalf("pending storage changed the public tool surface: %+v %v", listed, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range listed.Tools {
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"get_wiki", "ponder", "remember"}) {
+		t.Fatalf("unexpected System1 tools: %v", names)
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "remember", Arguments: map[string]any{"content": "A stored and queued observation."}})
 	if err != nil || result.IsError {

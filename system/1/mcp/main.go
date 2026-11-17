@@ -12,6 +12,7 @@ import (
 	episode "mem/system/1/core/tools/remember_episode"
 	archive "mem/system/2/core/episode"
 	"mem/system/2/core/episode/pending"
+	"mem/system/2/core/wiki"
 )
 
 func envOrDefault(name, fallback string) string {
@@ -50,11 +51,13 @@ func main() {
 	if _, err := pendingEpisodes.List(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	mux := newHTTPHandler(episodes, conversations, pendingEpisodes, *test)
+	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis")}
+	mux := newHTTPHandler(episodes, conversations, pendingEpisodes, wikis, *test)
 	log.Printf("system1 MCP listening on http://%s/mcp", *address)
 	log.Printf("system1 episodes: %s", filepath.Join(episodeDirectory, "episodes.jsonl"))
 	log.Printf("system1 conversations: %s", conversationDirectory)
 	log.Printf("system1 pending episodes: %s", pendingEpisodes.Path)
+	log.Printf("system1 wikis: %s", wikis.Directory)
 	if err := http.ListenAndServe(*address, mux); err != nil {
 		log.Fatal(err)
 	}

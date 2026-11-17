@@ -1,4 +1,4 @@
-package main
+package mcpschema
 
 import (
 	"fmt"
@@ -7,17 +7,17 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-func toolSchema[T any]() *jsonschema.Schema {
+func For[T any]() *jsonschema.Schema {
 	schema, err := jsonschema.For[T](nil)
 	if err != nil {
 		panic(fmt.Errorf("infer MCP tool schema: %w", err))
 	}
 	schema = schema.CloneSchemas()
-	expandTypeUnions(schema)
+	ExpandTypeUnions(schema)
 	return schema
 }
 
-func expandTypeUnions(schema *jsonschema.Schema) {
+func ExpandTypeUnions(schema *jsonschema.Schema) {
 	if schema == nil {
 		return
 	}
@@ -25,14 +25,14 @@ func expandTypeUnions(schema *jsonschema.Schema) {
 	for i := 0; i < fields.NumField(); i++ {
 		switch child := fields.Field(i).Interface().(type) {
 		case *jsonschema.Schema:
-			expandTypeUnions(child)
+			ExpandTypeUnions(child)
 		case []*jsonschema.Schema:
 			for _, item := range child {
-				expandTypeUnions(item)
+				ExpandTypeUnions(item)
 			}
 		case map[string]*jsonschema.Schema:
 			for _, item := range child {
-				expandTypeUnions(item)
+				ExpandTypeUnions(item)
 			}
 		}
 	}
