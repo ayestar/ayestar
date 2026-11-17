@@ -14,6 +14,7 @@ import (
 
 	"mem/system/1/core/conversation"
 	episode "mem/system/1/core/tools/remember_episode"
+	transcripts "mem/system/2/core/conversation"
 	archive "mem/system/2/core/episode"
 	"mem/system/2/core/episode/pending"
 	"mem/system/2/core/wiki"
@@ -25,7 +26,13 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	server := newServer(&episode.JSONLEpisodeStore{Directory: dir}, &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}, false)
+	server := newServer(
+		&episode.JSONLEpisodeStore{Directory: dir},
+		&wiki.FileStore{Directory: filepath.Join(dir, "wikis")},
+		&archive.JSONLStore{Path: filepath.Join(dir, "episodes.jsonl")},
+		&transcripts.JSONLStore{Directory: dir},
+		false,
+	)
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {
@@ -136,7 +143,7 @@ func TestRememberHTTPQueuesEvidenceAndRecoversInterruptedEnqueue(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"get_wiki", "ponder", "remember"}) {
+	if !slices.Equal(names, []string{"get_conversation", "get_episode", "get_wiki", "ponder", "remember"}) {
 		t.Fatalf("unexpected System1 tools: %v", names)
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "remember", Arguments: map[string]any{"content": "A stored and queued observation."}})

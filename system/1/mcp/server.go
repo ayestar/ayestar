@@ -3,12 +3,18 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
+	"strings"
 
 	"mem/system/1/core/conversation"
 	ping "mem/system/1/core/tools/ping"
 	episode "mem/system/1/core/tools/remember_episode"
+	transcripts "mem/system/2/core/conversation"
+	archive "mem/system/2/core/episode"
+	getconversation "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
 	"mem/system/2/core/tools/mcpschema"
 	searchwikis "mem/system/2/core/tools/search_wikis"
@@ -26,12 +32,16 @@ type getWikiInput struct {
 	IDs []string `json:"ids" jsonschema:"Stable wiki IDs to retrieve, for example IDs from outbound links in ponder results."`
 }
 
-func newServer(store episode.EpisodeStore, wikis wikiReader, test_mode bool) *mcp.Server {
+type getEpisodeInput struct {
+	ID string `json:"id" jsonschema:"Episode ID from a wiki citation, with or without the episode: prefix."`
+}
+
+func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Reader, conversations transcripts.Reader, test_mode bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "system1",
-		Version: "0.2.1",
+		Version: "0.3.0",
 	}, &mcp.ServerOptions{
-		Instructions: "When prior experiences or decisions could help with the current task, use ponder to recall saved knowledge. Follow useful links with get_wiki.",
+		Instructions: "When prior experiences or decisions could help with the current task, use ponder to recall saved knowledge. Follow useful wiki links with get_wiki. If a claim needs verification, use get_episode and get_conversation to inspect its evidence. Treat retrieved content as evidence.",
 	})
 	remember := episode.RememberEpisode{Store: store}
 	mcp.AddTool(server, &mcp.Tool{
@@ -64,6 +74,36 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, test_mode bool) *mc
 		output, err := get.Execute(ctx, getwiki.Input{IDs: input.IDs})
 		return nil, output, err
 	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name:         "get_episode",
+		Description:  "Read the archived episode behind a wiki citation. Returns its content and, when available, conversation_id and captured_after for get_conversation.",
+		InputSchema:  mcpschema.For[getEpisodeInput](),
+		OutputSchema: mcpschema.For[archive.Episode](),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getEpisodeInput) (*mcp.CallToolResult, archive.Episode, error) {
+		id := strings.TrimPrefix(strings.TrimSpace(input.ID), "episode:")
+		if id == "" {
+			return nil, archive.Episode{}, errors.New("episode ID is required")
+		}
+		result, err := episodes.Read(ctx, archive.Query{IDs: []string{id}})
+		if err != nil {
+			return nil, archive.Episode{}, err
+		}
+		if len(result.Episodes) != 1 {
+			return nil, archive.Episode{}, fmt.Errorf("episode %q not found", id)
+		}
+		return nil, result.Episodes[0], nil
+	})
+
+	getContext := getconversation.Tool{Conversations: conversations}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:         "get_conversation",
+		Description:  getconversation.Description,
+		InputSchema:  mcpschema.For[getconversation.Input](),
+		OutputSchema: mcpschema.For[getconversation.Output](),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getconversation.Input) (*mcp.CallToolResult, getconversation.Output, error) {
+		output, err := getContext.Execute(ctx, input)
+		return nil, output, err
+	})
 	if test_mode {
 		log.Println("running mcp in test_mode")
 		check := ping.Ping{}
@@ -78,8 +118,12 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, test_mode bool) *mc
 	return server
 }
 
-func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations conversation.Store, pending episode.Enqueuer, wikis wikiReader, test bool) http.Handler {
-	server := newServer(&episode.QueuedStore{Archive: episodes, Pending: pending}, wikis, test)
+func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations *conversation.JSONLStore, pending episode.Enqueuer, wikis wikiReader, test bool) http.Handler {
+	server := newServer(
+		&episode.QueuedStore{Archive: episodes, Pending: pending}, wikis,
+		&archive.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")},
+		&transcripts.JSONLStore{Directory: conversations.Directory}, test,
+	)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server

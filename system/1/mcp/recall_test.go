@@ -11,6 +11,8 @@ import (
 
 	"mem/system/1/core/conversation"
 	episode "mem/system/1/core/tools/remember_episode"
+	archive "mem/system/2/core/episode"
+	getconversation "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
 	searchwikis "mem/system/2/core/tools/search_wikis"
 	"mem/system/2/core/wiki"
@@ -23,11 +25,9 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	wikis := &wiki.FileStore{Directory: filepath.Join(dir, "wikis")}
-	server := httptest.NewServer(newHTTPHandler(
-		&episode.JSONLEpisodeStore{Directory: filepath.Join(dir, "episodes")},
-		&conversation.JSONLStore{Directory: filepath.Join(dir, "conversations")},
-		failingEnqueuer{}, wikis, false,
-	))
+	episodes := &episode.JSONLEpisodeStore{Directory: filepath.Join(dir, "episodes")}
+	conversations := &conversation.JSONLStore{Directory: filepath.Join(dir, "conversations")}
+	server := httptest.NewServer(newHTTPHandler(episodes, conversations, failingEnqueuer{}, wikis, false))
 	defer server.Close()
 	client := mcp.NewClient(&mcp.Implementation{Name: "recall-test", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
@@ -50,6 +50,20 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 				t.Errorf("%s published an array-valued type: %s", tool.Name, data)
 			}
 		}
+	}
+
+	if err := episodes.Save(ctx, episode.Episode{ID: "e1", Content: "Morning workouts improved sleep.", RecordedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conversations.Append(ctx, "c1", []conversation.Message{
+		{ID: "before", Item: json.RawMessage(`{"type":"message","role":"user","content":"I moved my workouts earlier."}`)},
+		{ID: "capture", Item: json.RawMessage(`{"type":"message","role":"user","content":"I sleep better now."}`)},
+		{ID: "after", Item: json.RawMessage(`{"type":"message","role":"assistant","content":"When do you work out now?"}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := episodes.LinkConversation(ctx, "e1", "c1", "capture"); err != nil {
+		t.Fatal(err)
 	}
 
 	// A wiki written after the client connects must be visible without a restart.
@@ -97,8 +111,29 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 		len(linked.MissingIDs) != 1 || linked.MissingIDs[0] != "missing" {
 		t.Fatalf("could not follow the link or detect a missing page: %+v", linked)
 	}
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_wiki", Arguments: map[string]any{"ids": []string{}}})
-	if err == nil && !result.IsError {
-		t.Fatal("get_wiki accepted an empty list of IDs")
+	var source archive.Episode
+	call("get_episode", map[string]any{"id": "episode:" + hit.Wiki.EpisodeIDs[0]}, &source)
+	if source.ID != "e1" || source.Content != "Morning workouts improved sleep." || source.ConversationID == "" || source.CapturedAfter == "" {
+		t.Fatalf("episode did not resolve to archived evidence and provenance: %+v", source)
+	}
+
+	var excerpt getconversation.Output
+	call("get_conversation", map[string]any{"conversation_id": source.ConversationID, "around_id": source.CapturedAfter, "before": 1}, &excerpt)
+	messages := excerpt.Context.Messages
+	if len(messages) != 2 || messages[0].ID != "before" || messages[1].ID != "capture" ||
+		messages[1].Item["content"] != "I sleep better now." || !excerpt.Context.HasMoreAfter {
+		t.Fatalf("capture point did not resolve to the requested transcript window: %+v", excerpt)
+	}
+
+	for _, invalid := range []mcp.CallToolParams{
+		{Name: "get_wiki", Arguments: map[string]any{"ids": []string{}}},
+		{Name: "get_episode", Arguments: map[string]any{"id": "missing"}},
+		{Name: "get_episode", Arguments: map[string]any{"id": "episode:"}},
+		{Name: "get_conversation", Arguments: map[string]any{"conversation_id": source.ConversationID, "around_id": "missing"}},
+	} {
+		result, err := session.CallTool(ctx, &invalid)
+		if err == nil && !result.IsError {
+			t.Errorf("%s accepted invalid input: %v", invalid.Name, invalid.Arguments)
+		}
 	}
 }
