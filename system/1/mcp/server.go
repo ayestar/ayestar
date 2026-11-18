@@ -54,7 +54,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 	search := searchwikis.Tool{Wikis: wikis}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         "recall",
-		Description:  "Recall relevant knowledge from earlier conversations. Search wiki titles, leads, and sections and return whole matching wikis, including links and citations. The current backend uses keyword matching. Use distinctive words such as a name, project, or decision.",
+		Description:  searchwikis.Description,
 		InputSchema:  mcpschema.For[searchwikis.Input](),
 		OutputSchema: mcpschema.For[searchwikis.Output](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input searchwikis.Input) (*mcp.CallToolResult, searchwikis.Output, error) {

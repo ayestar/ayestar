@@ -192,7 +192,7 @@ func TestDreamerToolsOverHTTP(t *testing.T) {
 		t.Fatalf("wiki lookup failed: %+v", fetched)
 	}
 	var found searchwikis.Output
-	call(searchwikis.Name, map[string]any{"query": "Quinn shellfish"}, &found)
+	call(searchwikis.Name, map[string]any{"keywords": []string{"Quinn", "shellfish"}}, &found)
 	if found.Method != "keyword" || len(found.Matches) != 1 || found.Matches[0].Wiki.ID != "quinn" || found.Matches[0].Sections[0].ID != "quinn:(Top)" {
 		t.Fatalf("wiki search failed: %+v", found)
 	}

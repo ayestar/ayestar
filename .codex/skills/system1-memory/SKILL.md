@@ -13,8 +13,8 @@ This system gives you the tools you need to interact with the memory system.
 Use `recall` to search your memories. This tool should be second nature to use.
 Do you think knowing what came before could help with what you're doing
 now? You might pick up where you left off on a project, remember why a
-decision was made, or take someone's preferences into account. Use this tool like a person daydreams.
-The query is up to you as this tool searches across both keyword and semantic similarity. This searches against your long term memory, structured using maintained wikis.
+decision was made, or take someone's preferences into account. Use this tool like how a person daydreams.
+Use a `query` for the thought or question that brought a memory to mind. The memory system will use semantic similarity to retrieve relevant informations. Use `keywords` to perform exact keyword search against the memories. You can use either separately, or together. The results are ranked. This tool searches the maintained wikis in long-term memory, which are derived from `remember` content, and maintained behind your back.
 If a wiki is retrieved, it will include information, context, and links to other wikis, as well as the underlying episodic memories used to create the wiki.
 
 This plugin also provides tools that allow you to "go down that rabbit hole"... following wikies, episodes, and even the underlying raw conversation.

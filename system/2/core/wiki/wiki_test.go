@@ -176,7 +176,7 @@ func TestFileStoreLifecycleLinksSearchAndConflicts(t *testing.T) {
 	}
 	// Reference definitions and generated backlinks must not produce search matches.
 	for _, query := range []string{"episode:e1", "References"} {
-		result, err := store.Search(ctx, SearchQuery{Query: query})
+		result, err := store.Search(ctx, SearchQuery{Keywords: []string{query}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +184,7 @@ func TestFileStoreLifecycleLinksSearchAndConflicts(t *testing.T) {
 			t.Fatalf("metadata leaked into search: %s %+v", query, result)
 		}
 	}
-	result, err := store.Search(ctx, SearchQuery{Query: "morning exercise"})
+	result, err := store.Search(ctx, SearchQuery{Keywords: []string{"morning exercise"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +192,14 @@ func TestFileStoreLifecycleLinksSearchAndConflicts(t *testing.T) {
 		t.Fatalf("search did not return section matches plus whole wiki: %+v", result)
 	}
 	// Terms split across unrelated sections do not constitute a section match.
-	result, err = store.Search(ctx, SearchQuery{Query: "connected morning"})
+	result, err = store.Search(ctx, SearchQuery{Keywords: []string{"connected morning"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.TotalMatching != 0 {
 		t.Fatal("search matched a whole-page concatenation rather than sections")
 	}
-	result, err = store.Search(ctx, SearchQuery{Query: "connected", Limit: 1})
+	result, err = store.Search(ctx, SearchQuery{Keywords: []string{"connected"}, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestIndependentFileStoresCannotBothCommitTheSameVersion(t *testing.T) {
 		t.Fatalf("version comparison was not serialized across stores: success=%d conflict=%d", success, conflict)
 	}
 	// A waiting lock honors the caller's deadline.
-	release, err := first.lock(ctx, true)
+	release, err := first.lock(ctx, ".lock", true)
 	if err != nil {
 		t.Fatal(err)
 	}

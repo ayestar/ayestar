@@ -13,13 +13,17 @@ import (
 	"github.com/gofrs/flock"
 )
 
-type FileStore struct{ Directory string }
+type FileStore struct {
+	Directory  string
+	Embeddings Embedder
+}
 type storedWiki struct {
 	page Wiki
 	path string
 }
 
-func (s *FileStore) lock(ctx context.Context, write bool) (func(), error) {
+// lock a file. unlocker returned
+func (s *FileStore) lock(ctx context.Context, name string, write bool) (func(), error) {
 	if strings.TrimSpace(s.Directory) == "" {
 		return nil, errors.New("wiki directory is not configured")
 	}
@@ -29,7 +33,7 @@ func (s *FileStore) lock(ctx context.Context, write bool) (func(), error) {
 	if err := os.MkdirAll(s.Directory, 0700); err != nil {
 		return nil, err
 	}
-	lock := flock.New(filepath.Join(s.Directory, ".lock"), flock.SetPermissions(0600))
+	lock := flock.New(filepath.Join(s.Directory, name), flock.SetPermissions(0600))
 	var acquired bool
 	var err error
 	if write {
@@ -48,6 +52,7 @@ func (s *FileStore) lock(ctx context.Context, write bool) (func(), error) {
 	return func() { _ = lock.Close() }, nil
 }
 
+// load wikis (.wiki) files
 func (s *FileStore) load(ctx context.Context) (map[string]storedWiki, error) {
 	entries, err := os.ReadDir(s.Directory)
 	if err != nil {
@@ -110,18 +115,23 @@ func hydrate(index map[string]storedWiki, id string) Wiki {
 	return page
 }
 
+// unlock and load wikis
+func (s *FileStore) snapshot(ctx context.Context) (map[string]storedWiki, error) {
+	unlock, err := s.lock(ctx, ".lock", false)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return s.load(ctx)
+}
+
 func (s *FileStore) Get(ctx context.Context, ids []string) (GetResult, error) {
 	for _, id := range ids {
 		if err := ValidateID(id); err != nil {
 			return GetResult{}, err
 		}
 	}
-	unlock, err := s.lock(ctx, false)
-	if err != nil {
-		return GetResult{}, err
-	}
-	defer unlock()
-	index, err := s.load(ctx)
+	index, err := s.snapshot(ctx)
 	if err != nil {
 		return GetResult{}, err
 	}
@@ -148,11 +158,19 @@ func (s *FileStore) Get(ctx context.Context, ids []string) (GetResult, error) {
 }
 
 func (s *FileStore) Save(ctx context.Context, change Change) (SaveResult, error) {
+	result, err := s.save(ctx, change)
+	if err == nil && result.Changed {
+		s.WarmSearch(ctx)
+	}
+	return result, err
+}
+
+func (s *FileStore) save(ctx context.Context, change Change) (SaveResult, error) {
 	page, err := ParseForSave(change.ID, change.Content)
 	if err != nil {
 		return SaveResult{}, err
 	}
-	unlock, err := s.lock(ctx, true)
+	unlock, err := s.lock(ctx, ".lock", true)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -201,26 +219,30 @@ func (s *FileStore) Save(ctx context.Context, change Change) (SaveResult, error)
 	}
 	index[page.ID] = storedWiki{page: page, path: path}
 	result.Wiki = hydrate(index, page.ID)
-	file, err := os.CreateTemp(s.Directory, ".wiki-*")
-	if err != nil {
-		return SaveResult{}, err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if _, err := file.WriteString(encodeFile(page)); err != nil {
-		return SaveResult{}, err
-	}
-	if err := file.Sync(); err != nil {
-		return SaveResult{}, err
-	}
-	if err := file.Close(); err != nil {
-		return SaveResult{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return SaveResult{}, err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := writeAtomic(ctx, path, []byte(encodeFile(page))); err != nil {
 		return SaveResult{}, err
 	}
 	return result, nil
+}
+
+func writeAtomic(ctx context.Context, path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".wiki-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }

@@ -8,18 +8,14 @@ import (
 )
 
 const Name = "search_wikis"
-const Description = `Search wiki leads and sections, returning whole matching wikis with matched section IDs and scores. Reference and backlink metadata are excluded from matching.
-The result reports the backend's search method; the current file backend uses keywords, not semantic similarity. Response limits count wikis and report unread matches; they do not define groups to reconcile.`
+const Description = "Search wiki leads and sections by meaning, literal keywords, or both. Returns whole wikis with links, citations, and the methods and scores for each matching section."
 
 type Input = wiki.SearchQuery
 type Output struct {
-	CurrentTime   time.Time    `json:"current_time"`
-	Method        string       `json:"method"`
-	Matches       []wiki.Match `json:"matches"`
-	TotalMatching int          `json:"total_matching"`
-	HasMore       bool         `json:"has_more"`
-	NextOffset    *int         `json:"next_offset,omitempty"`
+	CurrentTime time.Time `json:"current_time"`
+	wiki.SearchResult
 }
+
 type Tool struct{ Wikis wiki.Searcher }
 
 func (t Tool) Execute(ctx context.Context, input Input) (Output, error) {
@@ -33,5 +29,5 @@ func (t Tool) Execute(ctx context.Context, input Input) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	return Output{CurrentTime: time.Now().UTC(), Method: result.Method, Matches: result.Matches, TotalMatching: result.TotalMatching, HasMore: result.HasMore, NextOffset: result.NextOffset}, nil
+	return Output{CurrentTime: time.Now().UTC(), SearchResult: result}, nil
 }

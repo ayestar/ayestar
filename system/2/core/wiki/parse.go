@@ -1,3 +1,4 @@
+// stuff for parsing MD. AI generated. im not dealing with that
 package wiki
 
 import (
@@ -35,6 +36,7 @@ func fingerprint(value string) string {
 
 // Parse interprets editable Markdown. Storage metadata and derived backlinks
 // are deliberately outside its content fingerprint and searchable sections.
+// AI generated no way id implement a MD parser by hand
 func Parse(id, content string) (Wiki, error) {
 	if err := ValidateID(id); err != nil {
 		return Wiki{}, err

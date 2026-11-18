@@ -51,7 +51,8 @@ func main() {
 	if _, err := pendingEpisodes.List(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis")}
+	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis"), Embeddings: wiki.OpenAIEmbeddingsFromEnv()}
+	go wikis.WarmSearch(context.Background())
 	mux := newHTTPHandler(episodes, conversations, pendingEpisodes, wikis, *test)
 	log.Printf("system1 MCP listening on http://%s/mcp", *address)
 	log.Printf("system1 episodes: %s", filepath.Join(episodeDirectory, "episodes.jsonl"))

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"net/http"
@@ -38,7 +39,8 @@ func main() {
 	episodes := &episode.JSONLStore{Path: filepath.Join(directory, "episodes", "episodes.jsonl")}
 	conversations := &conversation.JSONLStore{Directory: filepath.Join(directory, "conversations")}
 	work := &pending.FileStore{Path: filepath.Join(directory, "episodes", "pending.json"), Episodes: episodes}
-	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis")}
+	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis"), Embeddings: wiki.OpenAIEmbeddingsFromEnv()}
+	go wikis.WarmSearch(context.Background())
 	log.Printf("system2 MCP listening on http://%s/mcp", *address)
 	log.Printf("system2 episodes: %s", episodes.Path)
 	log.Printf("system2 conversations: %s", conversations.Directory)

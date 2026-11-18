@@ -3,76 +3,85 @@ package wiki
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
-	"unicode"
 )
 
-// section score = 5 × title occurrences
-// + 3 × section-label occurrences
-// + 1 × section-body occurrences
+const (
+	minimumSemanticSimilarity = 0.30
+	rankFusionConstant        = 60
+	semanticRankWeight        = 1.1
+)
+
+type rankedWiki struct {
+	match    Match
+	exact    bool
+	semantic float64
+	keyword  int
+	rank     float64
+}
+
 func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult, error) {
-	words := keywordCounts(query.Query)
-	if len(words) == 0 {
-		return SearchResult{}, errors.New("query must contain search words")
+	query.Query = strings.TrimSpace(query.Query)
+	keywords := searchKeywords(query.Keywords)
+	if query.Query == "" && len(keywords) == 0 {
+		return SearchResult{}, errors.New("supply a query or at least one keyword")
 	}
 	if query.Limit < 0 || query.Offset < 0 {
 		return SearchResult{}, errors.New("limit and offset must be nonnegative")
 	}
-	unlock, err := s.lock(ctx, false)
+
+	result := SearchResult{Method: "keyword", Matches: []Match{}}
+	var pages map[string]storedWiki
+	var vectors map[string][]float32
+	var queryVector []float32
+	var err error
+	if query.Query == "" {
+		pages, err = s.snapshot(ctx)
+	} else {
+		result.Method = "semantic"
+		if len(keywords) > 0 {
+			result.Method = "hybrid"
+		}
+		pages, vectors, err = s.embeddingSnapshot(ctx)
+	}
 	if err != nil {
 		return SearchResult{}, err
 	}
-	defer unlock()
-	index, err := s.load(ctx)
-	if err != nil {
-		return SearchResult{}, err
+	if query.Query != "" && len(pages) > 0 {
+		embedded, err := s.embed(ctx, []string{query.Query})
+		if err != nil {
+			return SearchResult{}, err
+		}
+		queryVector = embedded[0]
 	}
-	matches := make([]Match, 0)
-	for _, record := range index {
+
+	matches := make([]rankedWiki, 0)
+	for _, record := range pages {
 		if err := ctx.Err(); err != nil {
 			return SearchResult{}, err
 		}
-		sectionMatches := make([]SectionMatch, 0)
-		score := 0
-		title := keywordCounts(record.page.Title)
-		for _, section := range record.page.Sections {
-			label := keywordCounts(section.Label)
-			body := keywordCounts(section.Text)
-			matched := true
-			sectionScore := 0
-			for word := range words {
-				if title[word]+label[word]+body[word] == 0 {
-					matched = false
-					break
-				}
-				sectionScore += 5*title[word] + 3*label[word] + body[word]
-			}
-			if matched {
-				sectionMatches = append(sectionMatches, SectionMatch{ID: section.ID, Label: section.Label, Score: sectionScore})
-				score = max(score, sectionScore)
-			}
+		match, err := matchWiki(record.page, keywords, queryVector, vectors)
+		if err != nil {
+			return SearchResult{}, err
 		}
-		if len(sectionMatches) > 0 {
-			matches = append(matches, Match{Wiki: record.page, Sections: sectionMatches, Score: score})
+		if len(match.match.Sections) > 0 {
+			matches = append(matches, match)
 		}
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].Score == matches[j].Score {
-			return matches[i].Wiki.ID < matches[j].Wiki.ID
-		}
-		return matches[i].Score > matches[j].Score
-	})
-	result := SearchResult{Method: "keyword", TotalMatching: len(matches)}
+	rankWikis(matches, result.Method == "hybrid")
+	result.TotalMatching = len(matches)
 	start := min(query.Offset, len(matches))
 	count := len(matches) - start
 	if query.Limit > 0 {
 		count = min(count, query.Limit)
 	}
 	end := start + count
-	result.Matches = matches[start:end]
-	for i := range result.Matches {
-		result.Matches[i].Wiki = hydrate(index, result.Matches[i].Wiki.ID)
+	for _, ranked := range matches[start:end] {
+		match := ranked.match
+		match.Wiki = hydrate(pages, match.Wiki.ID)
+		result.Matches = append(result.Matches, match)
 	}
 	result.HasMore = end < len(matches)
 	if result.HasMore {
@@ -81,12 +90,90 @@ func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult
 	return result, nil
 }
 
-func keywordCounts(value string) map[string]int {
-	counts := make(map[string]int)
-	for _, word := range strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '_'
-	}) {
-		counts[word]++
+func matchWiki(page Wiki, keywords []keyword, queryVector []float32, vectors map[string][]float32) (rankedWiki, error) {
+	ranked := rankedWiki{match: Match{Wiki: page}}
+	var title []string
+	if len(keywords) > 0 {
+		title = searchWords(page.Title)
 	}
-	return counts
+	for _, term := range keywords {
+		if strings.EqualFold(term.text, page.Title) || strings.EqualFold(term.text, page.ID) {
+			ranked.exact = true
+			break
+		}
+	}
+	for _, section := range page.Sections {
+		match := SectionMatch{ID: section.ID, Label: section.Label, MatchedKeywords: []string{}}
+		if queryVector != nil {
+			vector := vectors[section.Fingerprint]
+			if len(vector) != len(queryVector) {
+				return rankedWiki{}, fmt.Errorf("embedding dimensions differ for wiki section %q", section.ID)
+			}
+			similarity := cosine(queryVector, vector)
+			match.SemanticSimilarity = &similarity
+			if similarity >= minimumSemanticSimilarity {
+				match.MatchedBy = append(match.MatchedBy, "semantic")
+				ranked.semantic = max(ranked.semantic, similarity)
+			}
+		}
+		if len(keywords) > 0 {
+			score, matched := scoreKeywords(page.ID, title, section, keywords)
+			match.KeywordScore = &score
+			match.MatchedKeywords = matched
+			if score > 0 {
+				match.MatchedBy = append(match.MatchedBy, "keyword")
+				ranked.keyword = max(ranked.keyword, score)
+			}
+		}
+		if len(match.MatchedBy) > 0 {
+			ranked.match.Sections = append(ranked.match.Sections, match)
+		}
+	}
+	return ranked, nil
+}
+
+func rankWikis(matches []rankedWiki, hybrid bool) {
+	if hybrid {
+		addRanks(matches, semanticRankWeight, func(w rankedWiki) float64 { return w.semantic })
+		addRanks(matches, 1, func(w rankedWiki) float64 { return float64(w.keyword) })
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		left, right := matches[i], matches[j]
+		if left.exact != right.exact {
+			return left.exact
+		}
+		if left.rank != right.rank {
+			return left.rank > right.rank
+		}
+		if left.semantic != right.semantic {
+			return left.semantic > right.semantic
+		}
+		if !hybrid && left.keyword != right.keyword {
+			return left.keyword > right.keyword
+		}
+		return left.match.Wiki.ID < right.match.Wiki.ID
+	})
+}
+
+func addRanks(matches []rankedWiki, weight float64, score func(rankedWiki) float64) {
+	sort.Slice(matches, func(i, j int) bool { return score(matches[i]) > score(matches[j]) })
+	rank := 1
+	for i := range matches {
+		current := score(matches[i])
+		if current == 0 {
+			break
+		}
+		if i > 0 && current != score(matches[i-1]) {
+			rank = i + 1
+		}
+		matches[i].rank += weight / float64(rankFusionConstant+rank)
+	}
+}
+
+func cosine(a, b []float32) float64 {
+	var product float64
+	for i, value := range a {
+		product += float64(value) * float64(b[i])
+	}
+	return min(1, max(-1, product))
 }
