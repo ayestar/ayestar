@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from urllib.request import Request, urlopen
@@ -89,7 +90,10 @@ def capture(hook):
         conversation_id += "-" + transcript.stem
 
     config = json.loads((ROOT / ".mcp.json").read_text())
-    endpoint = config["mcpServers"]["system1"]["url"].rstrip("/").removesuffix("/mcp") + "/capture"
+    url = config["mcpServers"]["system1"]["url"]
+    # Expand ${VAR:-default} the same way Claude Code does for .mcp.json.
+    url = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1]) or m[2] or "", url)
+    endpoint = url.rstrip("/").removesuffix("/mcp") + "/capture"
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     state_dir = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or config_dir) / "system1-capture"
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

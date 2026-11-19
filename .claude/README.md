@@ -1,6 +1,7 @@
 # System1 for Claude Code
 
-Start System1 at `http://127.0.0.1:8080/mcp`. From the repo root, run:
+Start System1 at `http://127.0.0.1:8080/mcp`, or set `SYSTEM1_URL` to its MCP URL
+(for example `http://100.89.133.110:8080/mcp`). From the repo root, run:
 
 ```sh
 claude --plugin-dir ./.claude
