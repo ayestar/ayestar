@@ -91,7 +91,6 @@ def capture(hook):
 
     config = json.loads((ROOT / ".mcp.json").read_text())
     url = config["mcpServers"]["system1"]["url"]
-    # Expand ${VAR:-default} the same way Claude Code does for .mcp.json.
     url = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1]) or m[2] or "", url)
     endpoint = url.rstrip("/").removesuffix("/mcp") + "/capture"
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
