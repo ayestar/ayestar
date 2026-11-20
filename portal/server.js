@@ -11,7 +11,7 @@ const assets = new Map([
   ["/assets/portal.js", ["text/javascript; charset=utf-8", readFileSync(new URL("./assets/portal.js", import.meta.url))]],
 ]);
 
-async function getWikis() {
+async function callSystem2(name, args) {
   const response = await fetch(system2, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
@@ -19,15 +19,32 @@ async function getWikis() {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "get_wiki", arguments: {} },
+      params: { name, arguments: args },
     }),
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error("System2 returned " + response.status);
   const { result } = await response.json();
-  const wikis = result?.structuredContent?.wikis;
-  if (result?.isError || !Array.isArray(wikis)) throw new Error("System2 returned an invalid wiki list");
+  if (result?.isError || !result?.structuredContent) throw new Error("System2 could not run " + name);
+  return result.structuredContent;
+}
+
+async function getWikis(ids = []) {
+  const { wikis } = await callSystem2("get_wiki", ids.length ? { ids } : {});
+  if (!Array.isArray(wikis)) throw new Error("System2 returned an invalid wiki list");
   return wikis.sort((left, right) => left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
+}
+
+async function getCitedEpisode(wikiID, episodeID) {
+  const [wiki] = await getWikis([wikiID]);
+  if (wiki?.id !== wikiID || !wiki.episode_ids?.includes(episodeID)) return null;
+
+  const { episodes } = await callSystem2("read_episodes", { ids: [episodeID], limit: 1 });
+  if (!Array.isArray(episodes)) throw new Error("System2 returned an invalid episode list");
+  if (!episodes.length) return null;
+  const { id, content, recorded_at, citation, conversation_id, captured_after } = episodes[0];
+  if (typeof content !== "string") throw new Error("System2 returned an invalid episode");
+  return { id, content, recorded_at, citation, conversation_id, captured_after };
 }
 
 const server = createServer(async (request, response) => {
@@ -45,8 +62,28 @@ const server = createServer(async (request, response) => {
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
   };
+  const citation = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)\/episodes\/([A-Za-z0-9_-]+)$/.exec(pathname);
+  if (citation) {
+    const episodeHeaders = { ...headers, "X-Content-Type-Options": "nosniff", Vary: "Accept" };
+    const textHeaders = { ...episodeHeaders, "Content-Type": "text/plain; charset=utf-8" };
+    try {
+      const episode = await getCitedEpisode(citation[1], citation[2]);
+      if (!episode) {
+        response.writeHead(404, textHeaders).end("Episode unavailable.");
+      } else if (request.headers.accept?.includes("application/json")) {
+        response.writeHead(200, { ...episodeHeaders, "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(episode));
+      } else {
+        response.writeHead(200, textHeaders).end(episode.content);
+      }
+    } catch (error) {
+      console.error("Episode request failed:", error.message);
+      response.writeHead(503, textHeaders).end("Could not load the episode.");
+    }
+    return;
+  }
+
   if (!route && pathname !== "/") {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Page unavailable");
     return;

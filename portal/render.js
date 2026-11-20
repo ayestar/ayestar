@@ -35,16 +35,49 @@ markdown.inline.ruler.before("link", "wiki_link", (state, silent) => {
   return true;
 });
 
-markdown.renderer.rules.footnote_anchor = (tokens, index, options, env, renderer) => {
+markdown.core.ruler.after("footnote_tail", "episode_links", state => {
+  const { tokens, env, Token } = state;
+  for (let index = 0; index < tokens.length; index++) {
+    const note = tokens[index];
+    if (note.type !== "footnote_open" || tokens[index + 1]?.type !== "paragraph_open") continue;
+
+    const children = tokens[index + 2]?.children;
+    const first = children?.[0];
+    const citation = first?.type === "text" && /^episode:([A-Za-z0-9_-]+)(?=\s|$)/.exec(first.content);
+    if (!citation) continue;
+
+    const [reference, id] = citation;
+    const url = wikiURL(env.wikiID) + "/episodes/" + encodeURIComponent(id);
+    env.episodeLinks.set(note.meta.label, url);
+
+    const link = new Token("link_open", "a", 1);
+    link.attrSet("href", url);
+    link.attrSet("data-episode-url", url);
+    link.attrSet("aria-haspopup", "dialog");
+    const label = new Token("text", "", 0);
+    label.content = reference;
+    first.content = first.content.slice(reference.length);
+    children.unshift(link, label, new Token("link_close", "a", -1));
+  }
+});
+
+const renderFootnote = markdown.renderer.rules.footnote_ref;
+markdown.renderer.rules.footnote_ref = (tokens, index, options, env, renderer) => {
+  const url = env.episodeLinks.get(tokens[index].meta.label);
+  if (!url) return renderFootnote(tokens, index, options, env, renderer);
+
   const anchor = renderer.rules.footnote_anchor_name(tokens, index, options, env, renderer);
-  const subID = tokens[index].meta.subId;
-  const suffix = subID > 0 ? ":" + subID : "";
-  return ' <a href="#fnref' + anchor + suffix + '" class="footnote-backref">Back to text</a>';
+  const caption = renderer.rules.footnote_caption(tokens, index, options, env, renderer);
+  const { subId } = tokens[index].meta;
+  const id = "fnref" + anchor + (subId > 0 ? ":" + subId : "");
+  return `<sup class="footnote-ref"><a href="#fn${anchor}" id="${id}" data-episode-url="${escape(url)}" aria-haspopup="dialog">${caption}</a></sup>`;
 };
 
-function readWiki(content) {
-  const env = {};
-  const tokens = markdown.parse(content, env);
+markdown.renderer.rules.footnote_anchor = () => "";
+
+function readWiki(wiki) {
+  const env = { wikiID: wiki.id, episodeLinks: new Map() };
+  const tokens = markdown.parse(wiki.content, env);
   const outline = [];
   for (let index = 0; index < tokens.length; index++) {
     const heading = tokens[index];
@@ -69,22 +102,25 @@ function empty(title, text) {
 
 export function renderPage(wikis, selected, missing, problem) {
   const library = wikis.length ? `
-    <div class="filter">
-      <input type="search" id="wiki-filter" aria-label="Filter wikis by title" placeholder="Find a wiki" autocomplete="off">
-    </div>
-    <nav aria-label="Wikis">
-      <ul id="wiki-list">${wikis.map(wiki => `
-        <li data-wiki="${escape(wiki.id)}">
-          <a href="${wikiURL(wiki.id)}"${wiki.id === selected?.id ? ' aria-current="page"' : ""}>${escape(wiki.title)}</a>
-        </li>`).join("")}
-      </ul>
-      <p id="no-results" class="no-results" role="status" hidden>No wikis match.</p>
-    </nav>` : "";
+    <aside class="library" aria-label="Wiki library">
+      <div class="filter">
+        <label for="wiki-filter">Filter wikis by title</label><br>
+        <input type="search" id="wiki-filter" autocomplete="off">
+      </div>
+      <nav aria-label="Wikis">
+        <ul id="wiki-list">${wikis.map(wiki => `
+          <li data-wiki="${escape(wiki.id)}">
+            <a href="${wikiURL(wiki.id)}"${wiki.id === selected?.id ? ' aria-current="page"' : ""}>${escape(wiki.title)}</a>
+          </li>`).join("")}
+        </ul>
+        <p id="no-results" class="no-results" role="status" hidden>No wikis match.</p>
+      </nav>
+    </aside>` : "";
 
   let article;
   let context = "";
   if (selected) {
-    const wiki = readWiki(selected.content);
+    const wiki = readWiki(selected);
     article = '<article class="wiki">' + wiki.html + "</article>";
     const backlinks = (selected.backlinks || []).map(link => ({ title: link.title, href: wikiURL(link.wiki_id) }));
     const details = navigation("contents-heading", "On this page", wiki.outline)

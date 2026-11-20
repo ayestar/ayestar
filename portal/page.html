@@ -10,13 +10,21 @@
 </head>
 <body>
   <a class="skip-link" href="#reader">Skip to wiki</a>
+  <header class="masthead">
+    <a class="library-title" href="/">Wiki library</a>
+  </header>
   <div class="layout">
-    <aside class="library" aria-label="Wiki library">
-      <a class="library-title" href="/">Wikis</a>
-      {{library}}
-    </aside>
+    {{library}}
     <main id="reader" tabindex="-1">{{article}}</main>
     {{context}}
   </div>
+  <dialog id="episode-dialog" aria-labelledby="episode-heading">
+    <div class="episode-header">
+      <h2 id="episode-heading">Episode</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </div>
+    <p id="episode-content" role="status"></p>
+    <dl id="episode-metadata" hidden></dl>
+  </dialog>
 </body>
 </html>
