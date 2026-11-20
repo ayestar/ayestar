@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "system1": {
-      "url": "http://127.0.0.1:8080/mcp"
+    	"url": "http://100.89.133.110:8080/mcp"
     }
   }
 }
