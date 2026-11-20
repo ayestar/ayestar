@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{title}}</title>
+  <link rel="stylesheet" href="/assets/portal.css">
+  <script src="/assets/portal.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#reader">Skip to wiki</a>
+  <div class="layout">
+    <aside class="library" aria-label="Wiki library">
+      <a class="library-title" href="/">Wikis</a>
+      {{library}}
+    </aside>
+    <main id="reader" tabindex="-1">{{article}}</main>
+    {{context}}
+  </div>
+</body>
+</html>
