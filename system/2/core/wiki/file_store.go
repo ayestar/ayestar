@@ -75,6 +75,13 @@ func (s *FileStore) load(ctx context.Context) (map[string]storedWiki, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", entry.Name(), err)
 		}
+		if page.UpdatedAt == "" {
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			page.UpdatedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
+		}
 		if _, exists := result[page.ID]; exists {
 			return nil, fmt.Errorf("duplicate wiki ID: %s", page.ID)
 		}
@@ -207,6 +214,11 @@ func (s *FileStore) save(ctx context.Context, change Change) (SaveResult, error)
 		if !newSections[section.ID] {
 			result.RemovedSections = append(result.RemovedSections, section.ID)
 		}
+	}
+	page.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	page.CreatedAt = previous.page.CreatedAt
+	if !exists {
+		page.CreatedAt = page.UpdatedAt
 	}
 	path := previous.path
 	if !exists {

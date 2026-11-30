@@ -100,6 +100,19 @@ function empty(title, text) {
   return '<div class="empty"><h1>' + escape(title) + "</h1><p>" + escape(text) + "</p></div>";
 }
 
+const utc = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "long", timeZone: "UTC" });
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 });
+
+function timestamp(value) {
+  const date = new Date(value);
+  if (!value || !Number.isFinite(date.getTime())) return "Unrecorded";
+  return `<time datetime="${date.toISOString()}">${escape(utc.format(date))}</time>`;
+}
+
+function pageLayout(content) {
+  return layout.replace(/\{\{(\w+)\}\}/g, (_, name) => content[name] ?? "");
+}
+
 export function renderPage(wikis, selected, missing, problem) {
   const library = wikis.length ? `
     <aside class="library" aria-label="Wiki library">
@@ -123,7 +136,11 @@ export function renderPage(wikis, selected, missing, problem) {
     const wiki = readWiki(selected);
     article = '<article class="wiki">' + wiki.html + "</article>";
     const backlinks = (selected.backlinks || []).map(link => ({ title: link.title, href: wikiURL(link.wiki_id) }));
-    const details = navigation("contents-heading", "On this page", wiki.outline)
+    const details = `<section aria-labelledby="meta-heading"><h2 id="meta-heading">Page details</h2>
+      <dl class="wiki-meta"><dt>Created</dt><dd>${timestamp(selected.created_at)}</dd>
+      <dt>Last edited</dt><dd>${timestamp(selected.updated_at)}</dd>
+      <dt>Sources</dt><dd>${selected.episode_ids?.length ?? 0} ${selected.episode_ids?.length === 1 ? "episode" : "episodes"}</dd></dl></section>`
+      + navigation("contents-heading", "On this page", wiki.outline)
       + navigation("backlinks-heading", "Linked from", backlinks);
     if (details) context = '<aside class="context" aria-label="Page navigation">' + details + "</aside>";
   } else if (problem) {
@@ -135,5 +152,41 @@ export function renderPage(wikis, selected, missing, problem) {
   }
 
   const content = { title: selected ? escape(selected.title) + " · mem" : "mem", library, article, context };
-  return layout.replace(/\{\{(\w+)\}\}/g, (_, name) => content[name]);
+  return pageLayout(content);
+}
+
+const reportMarkdown = new MarkdownIt({ html: false });
+const eventNames = {
+  episode_reconciliation: "Episode reconciliation", wiki_maintenance: "Wiki maintenance",
+  episode_count: "Queue depth", episode_age: "Oldest episode age", wiki_interval: "Wiki interval",
+  started: "Started", completed: "Completed", failed: "Failed", canceled: "Canceled", triggered: "Triggered",
+};
+
+function renderEvent(event) {
+  const duration = (Date.parse(event.at) - Date.parse(event.started_at)) / 1000;
+  const fields = [
+    ["Trigger", eventNames[event.reason] ?? event.reason],
+    ["Queue at wake", event.pending_episodes],
+    ["Harness", event.harness],
+    ["Model", event.model],
+    ["Duration", Number.isFinite(duration) ? Math.round(duration) + " s" : undefined],
+    ["Harness cost", event.status === "started" || event.status === "triggered" ? undefined :
+      typeof event.cost_usd === "number" ? usd.format(event.cost_usd) : "Unreported"],
+    ["Run ID", event.run_id],
+    ["Session", event.session_id],
+  ];
+  const details = fields.filter(([, v]) => v != null && v !== "").map(([k, v]) =>
+    `<div><dt>${k}</dt><dd>${escape(String(v))}</dd></div>`).join("");
+  return `<li><div class="event-heading"><h2>${escape(eventNames[event.dreamer] ?? event.dreamer)}</h2>
+    <span>${escape(eventNames[event.status] ?? event.status)}</span></div>
+    ${timestamp(event.at)}<dl class="event-meta">${details}</dl>
+    ${event.report ? "<details><summary>Run report</summary>" + reportMarkdown.render(event.report) + "</details>" : ""}</li>`;
+}
+
+export function renderActivity(events, problem) {
+  const body = problem ? "<p>" + escape(problem) + "</p>" : events.length
+    ? '<ol class="events">' + events.map(renderEvent).join("") + "</ol>"
+    : "<p>No Dreamer activity has been recorded yet.</p>";
+  return pageLayout({ title: "Dreamer activity · mem", activityCurrent: ' aria-current="page"',
+    article: '<section class="activity"><h1>Dreamer activity</h1>' + body + "</section>" });
 }

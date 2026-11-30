@@ -9,9 +9,12 @@
   <script src="/assets/portal.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#reader">Skip to wiki</a>
+  <a class="skip-link" href="#reader">Skip to content</a>
   <header class="masthead">
-    <a class="library-title" href="/">Wiki library</a>
+    <nav aria-label="Main navigation">
+      <a class="library-title" href="/">Wiki library</a>
+      <a href="/activity"{{activityCurrent}}>Dreamer activity</a>
+    </nav>
   </header>
   <div class="layout">
     {{library}}

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { renderPage } from "./render.js";
+import { renderActivity, renderPage } from "./render.js";
 
 const host = process.env.PORTAL_HOST || "0.0.0.0";
 const port = Number(process.env.PORTAL_PORT || 8082);
@@ -80,6 +80,20 @@ const server = createServer(async (request, response) => {
     } catch (error) {
       console.error("Episode request failed:", error.message);
       response.writeHead(503, textHeaders).end("Could not load the episode.");
+    }
+    return;
+  }
+
+  if (pathname === "/activity") {
+    try {
+      const result = await fetch(new URL("dreamer-events", system2.replace(/\/$/, "")), { signal: AbortSignal.timeout(5000) });
+      if (!result.ok) throw new Error("System2 returned " + result.status);
+      const events = await result.json();
+      if (!Array.isArray(events)) throw new Error("Invalid activity response");
+      response.writeHead(200, headers).end(renderActivity(events));
+    } catch (error) {
+      console.error("Activity request failed:", error.message);
+      response.writeHead(503, headers).end(renderActivity([], "Could not load Dreamer activity from System2."));
     }
     return;
   }

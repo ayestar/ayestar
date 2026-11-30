@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -305,21 +306,42 @@ func parseFile(source string) (Wiki, error) {
 	if !found {
 		return Wiki{}, errors.New("unclosed wiki frontmatter")
 	}
-	id := ""
+	fields := make(map[string]string)
 	for _, line := range strings.Split(header, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		key, value, ok := strings.Cut(line, ":")
-		if !ok || strings.TrimSpace(key) != "id" || id != "" {
-			return Wiki{}, errors.New("wiki frontmatter must contain a single id field")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if _, duplicate := fields[key]; !ok || duplicate || value == "" {
+			return Wiki{}, errors.New("invalid wiki frontmatter")
 		}
-		id = strings.TrimSpace(value)
+		switch key {
+		case "id":
+		case "created_at", "updated_at":
+			if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
+				return Wiki{}, err
+			}
+		default:
+			return Wiki{}, fmt.Errorf("unknown wiki frontmatter field %q", key)
+		}
+		fields[key] = value
 	}
-	return Parse(id, content)
+	page, err := Parse(fields["id"], content)
+	page.CreatedAt, page.UpdatedAt = fields["created_at"], fields["updated_at"]
+	return page, err
 }
 
-func encodeFile(page Wiki) string { return "---\nid: " + page.ID + "\n---\n\n" + page.Content }
+func encodeFile(page Wiki) string {
+	header := "---\nid: " + page.ID
+	if page.CreatedAt != "" {
+		header += "\ncreated_at: " + page.CreatedAt
+	}
+	if page.UpdatedAt != "" {
+		header += "\nupdated_at: " + page.UpdatedAt
+	}
+	return header + "\n---\n\n" + page.Content
+}
 
 // Footnote definitions are provenance, even on a page without a References heading.
 func sectionText(body string) string {

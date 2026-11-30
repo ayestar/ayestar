@@ -41,6 +41,8 @@ type Backlink struct {
 
 type Wiki struct {
 	ID          string     `json:"id"`
+	CreatedAt   string     `json:"created_at,omitempty"`
+	UpdatedAt   string     `json:"updated_at,omitempty"`
 	Title       string     `json:"title"`
 	Content     string     `json:"content"`
 	Fingerprint string     `json:"-"`

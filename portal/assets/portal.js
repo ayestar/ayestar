@@ -1,3 +1,14 @@
+const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
+
+function viewerTime(value) {
+  const date = new Date(value);
+  return value && Number.isFinite(date.getTime()) ? localTime.format(date) : value;
+}
+
+for (const time of document.querySelectorAll("time[datetime]")) {
+  time.textContent = viewerTime(time.dateTime);
+}
+
 const episodeDialog = document.querySelector("#episode-dialog");
 const filter = document.querySelector("#wiki-filter");
 
@@ -42,7 +53,7 @@ let episodeLink;
 function showEpisode(episode) {
   episodeContent.textContent = episode.content;
   const fields = [
-    ["Recorded at", episode.recorded_at],
+    ["Recorded at", viewerTime(episode.recorded_at)],
     ["Episode ID", episode.id],
     ["Citation", episode.citation],
     ["Conversation ID", episode.conversation_id],

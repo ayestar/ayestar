@@ -174,3 +174,20 @@ h1 { margin: 0 0 .6em; font-size: clamp(1.875rem, 4vw, 2.5rem); line-height: 1.1
 
   .library nav { max-height: 9rem; overflow-y: auto; margin-inline: -.375rem; padding: .25rem .375rem; }
 }
+
+.masthead nav, .event-heading { display: flex; align-items: baseline; gap: 1.25rem; flex-wrap: wrap; }
+.masthead nav { font: .9375rem var(--ui-font); }
+.masthead [aria-current="page"] { color: var(--text); font-weight: 600; }
+.wiki-meta, .event-meta { margin: 0; }
+.wiki-meta dt, .event-meta dt { color: var(--muted); }
+.wiki-meta dd, .event-meta dd { margin: 0; }
+.wiki-meta dd { margin-bottom: .55rem; }
+.context section + nav { margin-top: 1rem; }
+.events { list-style: none; padding: 0; margin: 0; }
+.events > li { border-top: 1px solid var(--line); padding: 1rem 0; }
+.event-heading { justify-content: space-between; gap: .25rem 1rem; }
+.event-heading h2 { margin: 0; font-size: 1.25rem; }
+.event-heading span, .events time, .event-meta { font: .875rem/1.5 var(--ui-font); }
+.events time { color: var(--muted); }
+.event-meta { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .7rem 0; }
+.events summary { cursor: pointer; }

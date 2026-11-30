@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"mem/system/2/core/activity"
 	"mem/system/2/core/conversation"
 	"mem/system/2/core/episode"
 	"mem/system/2/core/episode/pending"
@@ -46,7 +47,12 @@ func main() {
 	log.Printf("system2 conversations: %s", conversations.Directory)
 	log.Printf("system2 wikis: %s", wikis.Directory)
 	log.Printf("system2 pending episodes: %s", work.Path)
-	if err := http.ListenAndServe(*address, newHTTPHandler(episodes, conversations, wikis, work, *claimLifetime)); err != nil {
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", newHTTPHandler(episodes, conversations, wikis, work, *claimLifetime))
+
+	// server also handles supervisor event endpoints
+	mux.Handle("/dreamer-events", activityHandler(activity.FileStore{Directory: filepath.Join(directory, "dreamer-events")}))
+	if err := http.ListenAndServe(*address, mux); err != nil {
 		log.Fatal(err)
 	}
 }

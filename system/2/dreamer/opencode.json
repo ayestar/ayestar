@@ -1,0 +1,30 @@
+{
+  "mcp": {
+    "servers": {
+      "system2": {
+        "type": "remote",
+        "url": "{env:SYSTEM2_MCP_URL}",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  },
+  "agents": {
+    "dreamer": {
+      "mode": "primary",
+      "description": "Maintains memory using System2.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "system2_*",
+          "resource": "*",
+          "effect": "allow"
+        }
+      ]
+    }
+  }
+}

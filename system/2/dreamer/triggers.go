@@ -6,6 +6,11 @@ import (
 	"mem/system/2/core/episode/pending"
 )
 
+const (
+	episodeReconciliation = "episode_reconciliation"
+	wikiMaintenance       = "wiki_maintenance"
+)
+
 type trigger struct {
 	At      time.Time `json:"at"`
 	Dreamer string    `json:"dreamer"`
@@ -13,13 +18,7 @@ type trigger struct {
 	Pending int       `json:"pending_episodes,omitempty"`
 }
 
-type supervisor struct {
-	episodeCount int
-	episodeAge   time.Duration
-	wikiInterval time.Duration
-	nextWiki     time.Time
-}
-
+// return a dreamer episode-reconciler trigger if there are valid episodes
 func (s *supervisor) checkEpisodes(now time.Time, refs []pending.Reference) (trigger, bool) {
 	var reason string
 	switch {
@@ -30,13 +29,14 @@ func (s *supervisor) checkEpisodes(now time.Time, refs []pending.Reference) (tri
 	default:
 		return trigger{}, false
 	}
-	return trigger{At: now, Dreamer: "episode_reconciliation", Reason: reason, Pending: len(refs)}, true
+	return trigger{At: now, Dreamer: episodeReconciliation, Reason: reason, Pending: len(refs)}, true
 }
 
+// return a dreamer wiki-maintainer trigger if its time, as determined by the specified interval
 func (s *supervisor) checkWikis(now time.Time) (trigger, bool) {
 	if now.Before(s.nextWiki) {
 		return trigger{}, false
 	}
 	s.nextWiki = now.Add(s.wikiInterval)
-	return trigger{At: now, Dreamer: "wiki_maintenance", Reason: "wiki_interval"}, true
+	return trigger{At: now, Dreamer: wikiMaintenance, Reason: "wiki_interval"}, true
 }
