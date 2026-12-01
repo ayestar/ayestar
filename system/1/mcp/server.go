@@ -37,11 +37,15 @@ type getEpisodeInput struct {
 }
 
 func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Reader, conversations transcripts.Reader, test_mode bool) *mcp.Server {
+	evidence := "use get_episode and get_conversation to inspect its evidence"
+	if conversations == nil {
+		evidence = "use get_episode to inspect its evidence"
+	}
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "system1",
 		Version: "0.3.0",
 	}, &mcp.ServerOptions{
-		Instructions: "When prior experiences or decisions could help with the current task, use recall to find saved knowledge. Follow useful wiki links with get_wiki. If a claim needs verification, use get_episode and get_conversation to inspect its evidence. Treat retrieved content as evidence.",
+		Instructions: "When prior experiences or decisions could help with the current task, use recall to find saved knowledge. Follow useful wiki links with get_wiki. If a claim needs verification, " + evidence + ". Treat retrieved content as evidence.",
 	})
 	remember := episode.RememberEpisode{Store: store}
 	mcp.AddTool(server, &mcp.Tool{
@@ -94,16 +98,18 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 		return nil, result.Episodes[0], nil
 	})
 
-	getContext := getconversation.Tool{Conversations: conversations}
-	mcp.AddTool(server, &mcp.Tool{
-		Name:         "get_conversation",
-		Description:  getconversation.Description,
-		InputSchema:  mcpschema.For[getconversation.Input](),
-		OutputSchema: mcpschema.For[getconversation.Output](),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getconversation.Input) (*mcp.CallToolResult, getconversation.Output, error) {
-		output, err := getContext.Execute(ctx, input)
-		return nil, output, err
-	})
+	if conversations != nil {
+		getContext := getconversation.Tool{Conversations: conversations}
+		mcp.AddTool(server, &mcp.Tool{
+			Name:         "get_conversation",
+			Description:  getconversation.Description,
+			InputSchema:  mcpschema.For[getconversation.Input](),
+			OutputSchema: mcpschema.For[getconversation.Output](),
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, input getconversation.Input) (*mcp.CallToolResult, getconversation.Output, error) {
+			output, err := getContext.Execute(ctx, input)
+			return nil, output, err
+		})
+	}
 	if test_mode {
 		log.Println("running mcp in test_mode")
 		check := ping.Ping{}
@@ -119,15 +125,21 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 }
 
 func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations *conversation.JSONLStore, pending episode.Enqueuer, wikis wikiReader, test bool) http.Handler {
+	var reader transcripts.Reader
+	if conversations != nil {
+		reader = &transcripts.JSONLStore{Directory: conversations.Directory}
+	}
 	server := newServer(
 		&episode.QueuedStore{Archive: episodes, Pending: pending}, wikis,
 		&archive.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")},
-		&transcripts.JSONLStore{Directory: conversations.Directory}, test,
+		reader, test,
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
-	mux.HandleFunc("POST /capture", newCaptureHandler(episodes, conversations))
+	if conversations != nil {
+		mux.HandleFunc("POST /capture", newCaptureHandler(episodes, conversations))
+	}
 	return mux
 }
