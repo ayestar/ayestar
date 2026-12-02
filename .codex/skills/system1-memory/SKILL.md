@@ -36,7 +36,7 @@ already remembered. Ordinary conversation can pass without a memory; there is
 no per-turn checkpoint or quota.
 
 Supply only `content`: a short, concrete memory note that preserves what matters.
-Use natural phrasing that keeps the original meaning and degree of certainty.
+What would you want to remember about this experience beyond the topic? Keep the details that carry that meaning, with the same degree of certainty as the original.
 Words such as "considering," "tried," and "decided" carry the status themselves.
 Avoid dialogue, conversational narration, and commentary about what has or has
 not been said. Include attribution when it changes the meaning.

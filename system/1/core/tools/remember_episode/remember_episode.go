@@ -16,7 +16,7 @@ const RememberEpisodeDescription = `
 Save a meaningful piece of an ongoing or completed experience: an observation, preference, concern, relationship, developing plan, decision, or attempt and its result.
 Use proactively as meaningful context emerges, including new revelations about a topic already remembered. There is no per-turn quota.
 Supply content as a short, concrete memory note. For example: "Considering a Honda on brother's recommendation; he works on cars."
-Keep the original meaning and degree of certainty. Words such as "considering," "tried," and "decided" express the status; avoid dialogue, conversational narration, and commentary about what has or has not been said.
+What would you want to remember about this experience beyond the topic? Keep the details that carry that meaning, with the same degree of certainty as the original. Words such as "considering," "tried," and "decided" express the status; avoid dialogue, conversational narration, and commentary about what has or has not been said.
 Each call creates a new chunk. The system handles IDs, timestamps, conversation references, and later reconciliation. Capture briefly and continue.
 `
 
