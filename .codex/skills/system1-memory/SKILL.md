@@ -14,8 +14,8 @@ Use `recall` to search your memories. This tool should be second nature to use.
 Do you think knowing what came before could help with what you're doing
 now? You might pick up where you left off on a project, remember why a
 decision was made, or take someone's preferences into account. Use this tool like how a person daydreams.
-Use a `query` for the thought or question that brought a memory to mind. The memory system will use semantic similarity to retrieve relevant informations. Use `keywords` to perform exact keyword search against the memories. You can use either separately, or together. The results are ranked. This tool searches the maintained wikis in long-term memory, which are derived from `remember` content, and maintained behind your back.
-If a wiki is retrieved, it will include information, context, and links to other wikis, as well as the underlying episodic memories used to create the wiki.
+Use `query` for the thought or question that brought a memory to mind, `keywords` for a name or phrase you remember, or both. A wiki can bring back what you learned about a subject. An original note can bring back a detail from the experience itself.
+A wiki result includes the matching passage, its outgoing wiki links, and its citations. Use its wiki ID with `get_wiki` when you need the whole page.
 
 This plugin also provides tools that allow you to "go down that rabbit hole"... following wikies, episodes, and even the underlying raw conversation.
 

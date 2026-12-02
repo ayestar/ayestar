@@ -6,12 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-)
 
-const (
-	minimumSemanticSimilarity = 0.30
-	rankFusionConstant        = 60
-	semanticRankWeight        = 1.1
+	"mem/system/2/core/semantic"
 )
 
 type rankedWiki struct {
@@ -23,19 +19,16 @@ type rankedWiki struct {
 }
 
 func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult, error) {
+	if err := query.Validate(); err != nil {
+		return SearchResult{}, err
+	}
 	query.Query = strings.TrimSpace(query.Query)
 	keywords := searchKeywords(query.Keywords)
-	if query.Query == "" && len(keywords) == 0 {
-		return SearchResult{}, errors.New("supply a query or at least one keyword")
-	}
-	if query.Limit < 0 || query.Offset < 0 {
-		return SearchResult{}, errors.New("limit and offset must be nonnegative")
-	}
-
 	result := SearchResult{Method: "keyword", Matches: []Match{}}
 	var pages map[string]storedWiki
 	var vectors map[string][]float32
 	var queryVector []float32
+
 	var err error
 	if query.Query == "" {
 		pages, err = s.snapshot(ctx)
@@ -50,11 +43,10 @@ func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult
 		return SearchResult{}, err
 	}
 	if query.Query != "" && len(pages) > 0 {
-		embedded, err := s.embed(ctx, []string{query.Query})
+		queryVector, err = query.QueryVector(ctx, s.Embeddings)
 		if err != nil {
 			return SearchResult{}, err
 		}
-		queryVector = embedded[0]
 	}
 
 	matches := make([]rankedWiki, 0)
@@ -103,15 +95,15 @@ func matchWiki(page Wiki, keywords []keyword, queryVector []float32, vectors map
 		}
 	}
 	for _, section := range page.Sections {
-		match := SectionMatch{ID: section.ID, Label: section.Label, MatchedKeywords: []string{}}
+		match := SectionMatch{ID: section.ID, Label: section.Label, Text: section.Text, Citations: section.Citations, MatchedKeywords: []string{}}
 		if queryVector != nil {
 			vector := vectors[section.Fingerprint]
 			if len(vector) != len(queryVector) {
 				return rankedWiki{}, fmt.Errorf("embedding dimensions differ for wiki section %q", section.ID)
 			}
-			similarity := cosine(queryVector, vector)
+			similarity := semantic.Cosine(queryVector, vector)
 			match.SemanticSimilarity = &similarity
-			if similarity >= minimumSemanticSimilarity {
+			if similarity >= semantic.MinimumSimilarity {
 				match.MatchedBy = append(match.MatchedBy, "semantic")
 				ranked.semantic = max(ranked.semantic, similarity)
 			}
@@ -134,8 +126,9 @@ func matchWiki(page Wiki, keywords []keyword, queryVector []float32, vectors map
 
 func rankWikis(matches []rankedWiki, hybrid bool) {
 	if hybrid {
-		addRanks(matches, semanticRankWeight, func(w rankedWiki) float64 { return w.semantic })
-		addRanks(matches, 1, func(w rankedWiki) float64 { return float64(w.keyword) })
+		add := func(w *rankedWiki, value float64) { w.rank += value }
+		semantic.AddRanks(matches, semantic.RankWeight, func(w rankedWiki) float64 { return w.semantic }, add)
+		semantic.AddRanks(matches, 1, func(w rankedWiki) float64 { return float64(w.keyword) }, add)
 	}
 	sort.Slice(matches, func(i, j int) bool {
 		left, right := matches[i], matches[j]
@@ -155,25 +148,12 @@ func rankWikis(matches []rankedWiki, hybrid bool) {
 	})
 }
 
-func addRanks(matches []rankedWiki, weight float64, score func(rankedWiki) float64) {
-	sort.Slice(matches, func(i, j int) bool { return score(matches[i]) > score(matches[j]) })
-	rank := 1
-	for i := range matches {
-		current := score(matches[i])
-		if current == 0 {
-			break
-		}
-		if i > 0 && current != score(matches[i-1]) {
-			rank = i + 1
-		}
-		matches[i].rank += weight / float64(rankFusionConstant+rank)
+func (q SearchQuery) Validate() error {
+	if strings.TrimSpace(q.Query) == "" && len(searchKeywords(q.Keywords)) == 0 {
+		return errors.New("supply a query or at least one keyword")
 	}
-}
-
-func cosine(a, b []float32) float64 {
-	var product float64
-	for i, value := range a {
-		product += float64(value) * float64(b[i])
+	if q.Limit < 0 || q.Offset < 0 {
+		return errors.New("limit and offset must be nonnegative")
 	}
-	return min(1, max(-1, product))
+	return nil
 }

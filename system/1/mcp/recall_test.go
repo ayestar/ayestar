@@ -7,17 +7,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"mem/system/1/core/conversation"
+	recalltool "mem/system/1/core/tools/recall"
 	episode "mem/system/1/core/tools/remember_episode"
 	archive "mem/system/2/core/episode"
 	getconversation "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
-	searchwikis "mem/system/2/core/tools/search_wikis"
 	"mem/system/2/core/wiki"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -48,9 +49,9 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 		for i, text := range input.Input {
 			embedding := []float32{0, 3, 0}
 			switch {
-			case text == "Morning exercise":
+			case text == "morning exercise" || text == "watercolor at dawn" || strings.Contains(text, "lake sunrise"):
 				embedding = []float32{0, 0, 1}
-			case text == query || strings.Contains(text, "improved sleep"):
+			case text == strings.ToLower(query) || strings.Contains(text, "improved sleep"):
 				embedding = []float32{2, 0, 0}
 			case strings.Contains(text, "drift off"):
 				embedding = []float32{1, 3, 0}
@@ -130,64 +131,122 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if name == "recall" {
+			var envelope map[string]json.RawMessage
+			if err := json.Unmarshal(data, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"citation":`)) {
+				t.Fatalf("recall returned a redundant episode citation: %s", data)
+			}
+			if envelope["results"] == nil || envelope["episodes"] != nil || envelope["matches"] != nil {
+				t.Fatalf("unexpected recall envelope: %s", data)
+			}
+		}
 		if err := json.Unmarshal(data, output); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	recall := func(args map[string]any) searchwikis.Output {
-		var output searchwikis.Output
+	// An uncited note is immediately discoverable, even if no wiki matches.
+	if err := episodes.Save(ctx, episode.Episode{ID: "e4", Content: "The lake sunrise was painted last year.", RecordedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	var direct recalltool.Output
+	call("recall", map[string]any{"keywords": []string{"lake sunrise"}}, &direct)
+	if len(direct.Results) != 1 || direct.Results[0].ID != "e4" {
+		t.Fatalf("uncited source missing from recall: %+v", direct)
+	}
+	call("recall", map[string]any{"keywords": []string{"lake sunrise"}, "offset": 1}, &direct)
+	if len(direct.Results) != 0 {
+		t.Fatalf("wiki pagination repeated source notes: %+v", direct.Results)
+	}
+
+	wikiPassages := func(args map[string]any) recalltool.Output {
+		var output recalltool.Output
 		call("recall", args, &output)
+		output.Results = slices.DeleteFunc(output.Results, func(r recalltool.Result) bool { return r.Type != "wiki_section" })
 		return output
 	}
 
-	found := recall(map[string]any{"keywords": []string{"sleep"}})
-	if found.Method != "keyword" || len(found.Matches) != 1 {
+	found := wikiPassages(map[string]any{"keywords": []string{"sleep"}})
+	if found.Method != "keyword" || len(found.Results) != 1 {
 		t.Fatalf("unexpected search result: %+v", found)
 	}
-	hit := found.Matches[0]
-	if hit.Wiki.ID != "workouts" || len(hit.Sections) != 1 || hit.Sections[0].ID != "workouts:(Top)" ||
-		len(hit.Wiki.Sections) != 2 || len(hit.Wiki.EpisodeIDs) != 1 || hit.Wiki.EpisodeIDs[0] != "e1" ||
-		len(hit.Wiki.Links) != 1 || !hit.Wiki.Links[0].Exists {
-		t.Fatalf("search did not return the whole wiki with its match, evidence, and link: %+v", hit)
+	hit := found.Results[0]
+	if hit.WikiID != "workouts" || hit.SectionID != "workouts:(Top)" || hit.Content != "Morning workouts improved sleep.[^source]" || hit.Citations["source"] != "episode:e1" || len(hit.Links) != 0 {
+		t.Fatalf("wrong passage or citation: %+v", hit)
+	}
+	if len(requests) != 0 || !slices.Equal(hit.Match.MatchedBy, []string{"keyword"}) {
+		t.Fatalf("keyword search used semantic search: %+v", hit)
 	}
 
-	if len(requests) != 0 || !slices.Equal(hit.Sections[0].MatchedBy, []string{"keyword"}) {
-		t.Fatalf("keyword search used semantic search: %+v", hit.Sections)
-	}
-
-	found = recall(map[string]any{"query": query})
-	if found.Method != "semantic" || len(found.Matches) != 2 {
+	found = wikiPassages(map[string]any{"query": query})
+	if found.Method != "semantic" || len(found.Results) != 2 {
 		t.Fatalf("unexpected semantic result: %+v", found)
 	}
-	semantic := found.Matches[0].Sections[0]
-	if found.Matches[0].Wiki.ID != "workouts" || !slices.Equal(semantic.MatchedBy, []string{"semantic"}) ||
+	semantic := found.Results[0].Match
+	if found.Results[0].WikiID != "workouts" || !slices.Equal(semantic.MatchedBy, []string{"semantic"}) ||
 		semantic.SemanticSimilarity == nil || *semantic.SemanticSimilarity != 1 || semantic.KeywordScore != nil {
-		t.Fatalf("unexpected semantic match: %+v", found.Matches[0])
+		t.Fatalf("unexpected semantic match: %+v", found.Results[0])
 	}
-	if len(requests) != 2 {
-		t.Fatalf("backfill and query should make two requests, got %d", len(requests))
+	if len(requests) != 3 {
+		t.Fatalf("expected one query and both index backfills, got %d requests", len(requests))
+	}
+	if batch := <-requests; !slices.Equal(batch, []string{strings.ToLower(query)}) {
+		t.Fatalf("unexpected query batch: %v", batch)
+	}
+	if batch := <-requests; len(batch) != 2 {
+		t.Fatalf("expected both episode notes, got %v", batch)
 	}
 	if batch := <-requests; len(batch) != 4 {
-		t.Fatalf("expected all four wiki sections in the backfill, got %v", batch)
-	}
-	if embedded := <-requests; !slices.Equal(embedded, []string{query}) {
-		t.Fatalf("expected only the query, got %v", embedded)
+		t.Fatalf("expected four wiki sections, got %v", batch)
 	}
 
-	found = recall(map[string]any{"query": query, "keywords": []string{"sleep", "Meetings start"}})
-	if found.Method != "hybrid" || len(found.Matches) != 3 || found.Matches[0].Wiki.ID != "workouts" ||
-		found.Matches[1].Wiki.ID != "recovery" || found.Matches[2].Wiki.ID != "calendar" {
+	call("recall", map[string]any{"query": "Watercolor at dawn"}, &direct)
+	if len(direct.Results) != 1 || direct.Results[0].ID != "e4" ||
+		!slices.Equal(direct.Results[0].Match.MatchedBy, []string{"semantic"}) || direct.Results[0].Match.KeywordScore != nil ||
+		direct.Results[0].Match.SemanticSimilarity == nil || *direct.Results[0].Match.SemanticSimilarity != 1 {
+		t.Fatalf("uncited paraphrase missed or scored incorrectly: %+v", direct)
+	}
+	if len(requests) != 1 || !slices.Equal(<-requests, []string{"watercolor at dawn"}) {
+		t.Fatal("warm recall should embed only the query")
+	}
+
+	call("recall", map[string]any{"query": "Watercolor at dawn", "keywords": []string{"lake sunrise", "sleep"}}, &direct)
+	episodeHits := func(hits []recalltool.Result) []recalltool.Result {
+		var episodes []recalltool.Result
+		for _, h := range hits {
+			if h.Type == "episode" {
+				episodes = append(episodes, h)
+			}
+		}
+		return episodes
+	}
+	direct.Results = episodeHits(direct.Results)
+	if len(direct.Results) != 2 || direct.Results[0].ID != "e4" || !slices.Equal(direct.Results[0].Match.MatchedBy, []string{"semantic", "keyword"}) ||
+		!slices.Equal(direct.Results[0].Match.MatchedTerms, []string{"lake sunrise"}) || direct.Results[0].Match.KeywordScore == nil ||
+		*direct.Results[0].Match.KeywordScore <= 0 || !slices.Equal(direct.Results[1].Match.MatchedBy, []string{"keyword"}) {
+		t.Fatalf("wrong hybrid episode evidence: %+v", direct.Results)
+	}
+	if len(requests) != 1 {
+		t.Fatal("hybrid recall embedded more than the query")
+	}
+	<-requests
+
+	found = wikiPassages(map[string]any{"query": query, "keywords": []string{"sleep", "Meetings start"}})
+	if found.Method != "hybrid" || len(found.Results) != 3 || found.Results[0].WikiID != "workouts" ||
+		found.Results[1].WikiID != "recovery" || found.Results[2].WikiID != "calendar" {
 		t.Fatalf("unexpected hybrid results: %+v", found)
 	}
-	strong := found.Matches[0].Sections[0]
-	related := found.Matches[1].Sections[0]
-	literal := found.Matches[2].Sections[0]
+	strong := found.Results[0].Match
+	related := found.Results[1].Match
+	literal := found.Results[2].Match
 	if !slices.Equal(strong.MatchedBy, []string{"semantic", "keyword"}) ||
-		!slices.Equal(strong.MatchedKeywords, []string{"sleep"}) || strong.KeywordScore == nil || *strong.KeywordScore != 1 ||
+		!slices.Equal(strong.MatchedTerms, []string{"sleep"}) || strong.KeywordScore == nil || *strong.KeywordScore != 1 ||
 		!slices.Equal(related.MatchedBy, []string{"semantic"}) || related.KeywordScore == nil || *related.KeywordScore != 0 ||
 		!slices.Equal(literal.MatchedBy, []string{"keyword"}) || literal.SemanticSimilarity == nil || *literal.SemanticSimilarity != 0 ||
-		!slices.Equal(literal.MatchedKeywords, []string{"Meetings start"}) {
+		!slices.Equal(literal.MatchedTerms, []string{"Meetings start"}) {
 		t.Fatalf("wrong hybrid match evidence: %+v, %+v, %+v", strong, related, literal)
 	}
 	if len(requests) != 1 {
@@ -195,30 +254,43 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 	}
 	<-requests
 
-	found = recall(map[string]any{"query": "Morning exercise"})
-	if found.Method != "semantic" || len(found.Matches) != 0 || len(requests) != 1 {
+	found = wikiPassages(map[string]any{"query": "Morning exercise"})
+	if found.Method != "semantic" || len(found.Results) != 0 || len(requests) != 1 {
 		t.Fatalf("query alone should match by meaning only: %+v", found)
 	}
 	<-requests
 
-	found = recall(map[string]any{"keywords": []string{"Morning exercise"}})
-	if found.Method != "keyword" || len(found.Matches) != 1 || len(found.Matches[0].Sections) != 1 || len(requests) != 0 {
+	found = wikiPassages(map[string]any{"keywords": []string{"Morning exercise"}})
+	if found.Method != "keyword" || len(found.Results) != 1 || len(requests) != 0 {
 		t.Fatalf("explicit title keyword should produce one keyword match: %+v", found)
 	}
-	titleHit := found.Matches[0].Sections[0]
-	if titleHit.ID != "workouts:(Top)" || !slices.Equal(titleHit.MatchedBy, []string{"keyword"}) ||
+	titleHit := found.Results[0].Match
+	if found.Results[0].SectionID != "workouts:(Top)" || !slices.Equal(titleHit.MatchedBy, []string{"keyword"}) ||
 		titleHit.SemanticSimilarity != nil || titleHit.KeywordScore == nil || *titleHit.KeywordScore != 5 {
 		t.Fatalf("title match should be attributed to the lead: %+v", titleHit)
 	}
 
+	scheduling := wikiPassages(map[string]any{"keywords": []string{"Scheduling"}})
+	if len(scheduling.Results) != 1 || len(scheduling.Results[0].Links) != 1 {
+		t.Fatalf("expected the scheduling passage and its outgoing link: %+v", scheduling)
+	}
+	link := scheduling.Results[0].Links[0]
+	if link.WikiID != "calendar" || link.SourceSectionID != "workouts:Scheduling" || link.Label != "Meeting hours" || !link.Exists {
+		t.Fatalf("wrong outgoing link: %+v", link)
+	}
+	var target getwiki.Output
+	call("get_wiki", map[string]any{"ids": []string{link.WikiID}}, &target)
+	if len(target.Wikis) != 1 || target.Wikis[0].Title != "Meeting hours" {
+		t.Fatalf("could not follow recall link: %+v", target)
+	}
 	var linked getwiki.Output
-	call("get_wiki", map[string]any{"ids": []string{hit.Wiki.Links[0].WikiID, "missing"}}, &linked)
-	if len(linked.Wikis) != 1 || linked.Wikis[0].Title != "Meeting hours" ||
+	call("get_wiki", map[string]any{"ids": []string{hit.WikiID, "missing"}}, &linked)
+	if len(linked.Wikis) != 1 || linked.Wikis[0].Title != "Morning exercise" || len(linked.Wikis[0].Links) != 1 || linked.Wikis[0].Links[0].WikiID != "calendar" ||
 		len(linked.MissingIDs) != 1 || linked.MissingIDs[0] != "missing" {
 		t.Fatalf("could not follow the link or detect a missing page: %+v", linked)
 	}
 	var source archive.Episode
-	call("get_episode", map[string]any{"id": "episode:" + hit.Wiki.EpisodeIDs[0]}, &source)
+	call("get_episode", map[string]any{"id": hit.Citations["source"]}, &source)
 	if source.ID != "e1" || source.Content != "Morning workouts improved sleep." || source.ConversationID == "" || source.CapturedAfter == "" {
 		t.Fatalf("episode did not resolve to archived evidence and provenance: %+v", source)
 	}
@@ -247,9 +319,27 @@ func TestSystem1RecallOverHTTP(t *testing.T) {
 	if changed := <-requests; !slices.Equal(changed, []string{"Morning exercise\n(Top)\nMorning workouts make afternoons harder."}) {
 		t.Fatalf("unexpected reindexed content: %q", changed)
 	}
-	found = recall(map[string]any{"query": query})
-	if len(found.Matches) != 1 || found.Matches[0].Wiki.ID != "recovery" || len(requests) != 1 {
+	found = wikiPassages(map[string]any{"query": query})
+	if len(found.Results) != 1 || found.Results[0].WikiID != "recovery" || len(requests) != 1 {
 		t.Fatalf("search should use the refreshed section vector: %+v", found)
+	}
+
+	<-requests
+	var baseline []recalltool.Result
+	for _, variant := range []string{"Quinn", "quinn", "QUINN"} {
+		var out recalltool.Output
+		call("recall", map[string]any{"query": variant}, &out)
+		if got := <-requests; !slices.Equal(got, []string{"quinn"}) {
+			t.Fatalf("%s embedded as %v", variant, got)
+		}
+		if len(out.Results) == 0 {
+			t.Fatal("expected semantic hits")
+		}
+		if baseline == nil {
+			baseline = out.Results
+		} else if !reflect.DeepEqual(baseline, out.Results) {
+			t.Fatalf("case changed scores or ranking: %+v vs %+v", baseline, out.Results)
+		}
 	}
 
 	for _, invalid := range []mcp.CallToolParams{

@@ -29,7 +29,7 @@ func TestRememberEpisodeOverMCP(t *testing.T) {
 	server := newServer(
 		&episode.JSONLEpisodeStore{Directory: dir},
 		&wiki.FileStore{Directory: filepath.Join(dir, "wikis")},
-		&archive.JSONLStore{Path: filepath.Join(dir, "episodes.jsonl")},
+		archive.SearchStore{Reader: &archive.JSONLStore{Path: filepath.Join(dir, "episodes.jsonl")}}, nil,
 		&transcripts.JSONLStore{Directory: dir},
 		false,
 	)

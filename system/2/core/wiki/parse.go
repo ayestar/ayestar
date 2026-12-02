@@ -109,13 +109,24 @@ func Parse(id, content string) (Wiki, error) {
 		}
 		addSection(h.label, content[h.end:end])
 	}
-	episodes, err := citations(prose(source))
+	episodes, definitions, err := citations(prose(source))
 	if err != nil {
 		return Wiki{}, err
 	}
 	page.EpisodeIDs = episodes
-	for _, section := range page.Sections {
+	for i := range page.Sections {
+		section := &page.Sections[i]
 		masked := prose([]byte(section.Text))
+		for _, ref := range citationPattern.FindAllSubmatchIndex(masked, -1) {
+			if escaped(masked, ref[0]) {
+				continue
+			}
+			label := string(masked[ref[2]:ref[3]])
+			if section.Citations == nil {
+				section.Citations = make(map[string]string)
+			}
+			section.Citations[label] = strings.TrimSpace(definitions[strings.ToLower(strings.TrimSpace(label))])
+		}
 		for _, match := range linkPattern.FindAllSubmatchIndex(masked, -1) {
 			if escaped(masked, match[0]) {
 				continue
@@ -241,12 +252,12 @@ func escaped(source []byte, offset int) bool {
 	return slashes%2 == 1
 }
 
-func citations(source []byte) ([]string, error) {
+func citations(source []byte) ([]string, map[string]string, error) {
 	definitions := make(map[string]string)
 	for _, match := range definitionPattern.FindAllSubmatchIndex(source, -1) {
 		label := strings.ToLower(strings.TrimSpace(string(source[match[2]:match[3]])))
 		if _, exists := definitions[label]; exists {
-			return nil, fmt.Errorf("duplicate footnote definition: %s", label)
+			return nil, nil, fmt.Errorf("duplicate footnote definition: %s", label)
 		}
 		definitions[label] = string(source[match[4]:match[5]])
 		for i := match[0]; i < match[1]; i++ {
@@ -262,14 +273,14 @@ func citations(source []byte) ([]string, error) {
 		label := strings.ToLower(strings.TrimSpace(string(source[match[2]:match[3]])))
 		definition, exists := definitions[label]
 		if !exists {
-			return nil, fmt.Errorf("missing footnote definition: %s", label)
+			return nil, nil, fmt.Errorf("missing footnote definition: %s", label)
 		}
 		if m := episodePattern.FindStringSubmatch(strings.TrimSpace(definition)); len(m) > 0 && !seen[m[1]] {
 			result = append(result, m[1])
 			seen[m[1]] = true
 		}
 	}
-	return result, nil
+	return result, definitions, nil
 }
 
 // CanonicalEpisodeReferences expands validated citation prefixes in footnote

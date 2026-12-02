@@ -11,22 +11,18 @@ import (
 
 	"mem/system/1/core/conversation"
 	ping "mem/system/1/core/tools/ping"
+	recalltool "mem/system/1/core/tools/recall"
 	episode "mem/system/1/core/tools/remember_episode"
 	transcripts "mem/system/2/core/conversation"
-	archive "mem/system/2/core/episode"
+	episode_store "mem/system/2/core/episode"
+	"mem/system/2/core/semantic"
 	getconversation "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
 	"mem/system/2/core/tools/mcpschema"
-	searchwikis "mem/system/2/core/tools/search_wikis"
 	"mem/system/2/core/wiki"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-type wikiReader interface {
-	wiki.Reader
-	wiki.Searcher
-}
 
 type getWikiInput struct {
 	IDs []string `json:"ids" jsonschema:"Stable wiki IDs to retrieve, for example IDs from outbound links in recall results."`
@@ -36,7 +32,16 @@ type getEpisodeInput struct {
 	ID string `json:"id" jsonschema:"Episode ID from a wiki citation, with or without the episode: prefix."`
 }
 
-func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Reader, conversations transcripts.Reader, test_mode bool) *mcp.Server {
+type wikiReader interface {
+	wiki.Reader
+	wiki.Searcher
+}
+type episodeReader interface {
+	episode_store.Reader
+	episode_store.Searcher
+}
+
+func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeReader, model semantic.Embedder, conversations transcripts.Reader, test_mode bool) *mcp.Server {
 	evidence := "use get_episode and get_conversation to inspect its evidence"
 	if conversations == nil {
 		evidence = "use get_episode to inspect its evidence"
@@ -55,14 +60,14 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 		episode, err := remember.Execute(ctx, input)
 		return nil, episode, err
 	})
-	search := searchwikis.Tool{Wikis: wikis}
+	recallTool := recalltool.Tool{Wikis: wikis, Episodes: episodes, Model: model}
 	mcp.AddTool(server, &mcp.Tool{
-		Name:         "recall",
-		Description:  searchwikis.Description,
-		InputSchema:  mcpschema.For[searchwikis.Input](),
-		OutputSchema: mcpschema.For[searchwikis.Output](),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input searchwikis.Input) (*mcp.CallToolResult, searchwikis.Output, error) {
-		output, err := search.Execute(ctx, input)
+		Name:         recalltool.Name,
+		Description:  recalltool.Description,
+		InputSchema:  mcpschema.For[recalltool.Input](),
+		OutputSchema: mcpschema.For[recalltool.Output](),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input recalltool.Input) (*mcp.CallToolResult, recalltool.Output, error) {
+		output, err := recallTool.Execute(ctx, input)
 		return nil, output, err
 	})
 	get := getwiki.Tool{Wikis: wikis}
@@ -82,18 +87,18 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 		Name:         "get_episode",
 		Description:  "Read the archived episode behind a wiki citation. Returns its content and, when available, conversation_id and captured_after for get_conversation.",
 		InputSchema:  mcpschema.For[getEpisodeInput](),
-		OutputSchema: mcpschema.For[archive.Episode](),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getEpisodeInput) (*mcp.CallToolResult, archive.Episode, error) {
+		OutputSchema: mcpschema.For[episode_store.Episode](),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getEpisodeInput) (*mcp.CallToolResult, episode_store.Episode, error) {
 		id := strings.TrimPrefix(strings.TrimSpace(input.ID), "episode:")
 		if id == "" {
-			return nil, archive.Episode{}, errors.New("episode ID is required")
+			return nil, episode_store.Episode{}, errors.New("episode ID is required")
 		}
-		result, err := episodes.Read(ctx, archive.Query{IDs: []string{id}})
+		result, err := episodes.Read(ctx, episode_store.Query{IDs: []string{id}})
 		if err != nil {
-			return nil, archive.Episode{}, err
+			return nil, episode_store.Episode{}, err
 		}
 		if len(result.Episodes) != 1 {
-			return nil, archive.Episode{}, fmt.Errorf("episode %q not found", id)
+			return nil, episode_store.Episode{}, fmt.Errorf("episode %q not found", id)
 		}
 		return nil, result.Episodes[0], nil
 	})
@@ -124,14 +129,15 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes archive.Re
 	return server
 }
 
-func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations *conversation.JSONLStore, pending episode.Enqueuer, wikis wikiReader, test bool) http.Handler {
+func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations *conversation.JSONLStore, pending episode.Enqueuer, wikis *wiki.FileStore, test bool) http.Handler {
 	var reader transcripts.Reader
 	if conversations != nil {
 		reader = &transcripts.JSONLStore{Directory: conversations.Directory}
 	}
 	server := newServer(
 		&episode.QueuedStore{Archive: episodes, Pending: pending}, wikis,
-		&archive.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")},
+		episode_store.SearchStore{Reader: &episode_store.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")},
+			Vectors: semantic.FileStore{Directory: episodes.Directory, Model: wikis.Embeddings}}, wikis.Embeddings,
 		reader, test,
 	)
 	mux := http.NewServeMux()

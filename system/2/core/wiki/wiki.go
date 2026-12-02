@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"regexp"
+
+	"mem/system/2/core/semantic"
 )
 
 var (
@@ -19,10 +21,11 @@ func ValidateID(id string) error {
 }
 
 type Section struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Fingerprint string `json:"-"`
-	Text        string `json:"-"`
+	Citations   map[string]string `json:"-"`
+	ID          string            `json:"id"`
+	Label       string            `json:"label"`
+	Fingerprint string            `json:"-"`
+	Text        string            `json:"-"`
 }
 
 type Link struct {
@@ -57,20 +60,35 @@ type GetResult struct {
 	MissingIDs []string `json:"missing_ids,omitempty"`
 }
 
+// wrap an embedding into a wiki query
+func PreparedSearch(q semantic.Query, limit, offset int) SearchQuery {
+	return SearchQuery{Query: q.Text, Keywords: q.Keywords, Limit: limit, Offset: offset, vector: q.Vector}
+}
+
 type SearchQuery struct {
+	vector   func() ([]float32, error)
 	Query    string   `json:"query,omitempty" jsonschema:"Text to search by meaning. Supply keywords as well to run hybrid search."`
 	Keywords []string `json:"keywords,omitempty" jsonschema:"Literal words or phrases to look for, such as names and identifiers. Each match can contribute to ranking."`
 	Limit    int      `json:"limit,omitempty" jsonschema:"Maximum matching wikis to return. Zero or omitted returns all matches."`
 	Offset   int      `json:"offset,omitempty" jsonschema:"Skip this many matching wikis. Defaults to zero."`
 }
 
+func (q SearchQuery) QueryVector(ctx context.Context, model semantic.Embedder) ([]float32, error) {
+	if q.vector != nil {
+		return q.vector()
+	}
+	return semantic.NewQuery(ctx, model, q.Query, q.Keywords).Vector()
+}
+
 type SectionMatch struct {
-	ID                 string   `json:"id"`
-	Label              string   `json:"label"`
-	MatchedBy          []string `json:"matched_by" jsonschema:"Search methods that qualified this section: semantic, keyword, or both."`
-	SemanticSimilarity *float64 `json:"semantic_similarity,omitempty" jsonschema:"Cosine similarity to the query, when measured."`
-	KeywordScore       *int     `json:"keyword_score,omitempty" jsonschema:"Weighted literal matches in the title, heading, and body, when measured."`
-	MatchedKeywords    []string `json:"matched_keywords" jsonschema:"Supplied keywords that contributed to the keyword score."`
+	Text               string            `json:"-"`
+	Citations          map[string]string `json:"-"`
+	ID                 string            `json:"id"`
+	Label              string            `json:"label"`
+	MatchedBy          []string          `json:"matched_by" jsonschema:"Search methods that qualified this section: semantic, keyword, or both."`
+	SemanticSimilarity *float64          `json:"semantic_similarity,omitempty" jsonschema:"Cosine similarity to the query, when measured."`
+	KeywordScore       *int              `json:"keyword_score,omitempty" jsonschema:"Weighted literal matches in the title, heading, and body, when measured."`
+	MatchedKeywords    []string          `json:"matched_keywords" jsonschema:"Supplied keywords that contributed to the keyword score."`
 }
 
 type Match struct {
