@@ -66,6 +66,9 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		return nil, episode, err
 	})
 	recallTool := recalltool.Tool{Wikis: wikis, Episodes: episodes, Model: model}
+	if conversations != nil {
+		recallTool.Sources = &recalltool.SourceSearch{Episodes: episodes, Conversations: conversations}
+	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         recalltool.Name,
 		Description:  recalltool.Description,

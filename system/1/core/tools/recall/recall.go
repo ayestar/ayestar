@@ -13,7 +13,7 @@ import (
 )
 
 const Name = "recall"
-const Description = "Search wiki leads, sections, and original episodes by meaning, literal keywords, or both. Follow links and citations to explore a memory in context."
+const Description = "Search wiki leads, sections, and original episodes by meaning, literal keywords, or both. An episode can include a matching passage from its original conversation. Follow links and citations to explore further."
 
 type Input struct {
 	Query    string   `json:"query,omitempty" jsonschema:"Search wiki passages and episodes by meaning."`
@@ -47,11 +47,14 @@ type Result struct {
 	ConversationID string            `json:"conversation_id,omitempty"`
 	CapturedAfter  string            `json:"captured_after,omitempty"`
 
+	Source *Source `json:"source,omitempty" jsonschema:"Matching original turn near capture. A strong match may include surrounding speech where the page limit leaves room. Use message_id with get_conversation to explore."`
+
 	storeOrder int
 	score      float64
 }
 
 type Evidence struct {
+	SourceScore        *float64 `json:"source_score,omitempty" jsonschema:"BM25 score for the matching original turn."`
 	MatchedBy          []string `json:"matched_by"`
 	MatchedTerms       []string `json:"matched_terms"`
 	SemanticSimilarity *float64 `json:"semantic_similarity,omitempty"`
@@ -59,6 +62,7 @@ type Evidence struct {
 }
 
 type Tool struct {
+	Sources  *SourceSearch
 	Wikis    wiki.Searcher
 	Episodes episode.Searcher
 	Model    semantic.Embedder
@@ -88,6 +92,13 @@ func (t Tool) Execute(ctx context.Context, input Input) (Output, error) {
 		return Output{}, err
 	}
 	hits := rankMatches(pages.Matches, episodes)
+	if t.Sources != nil && query.Text != "" {
+		sources, err := t.Sources.find(ctx, query.Text)
+		if err != nil {
+			return Output{}, err
+		}
+		hits = mergeSources(hits, sources)
+	}
 	out := Output{CurrentTime: time.Now().UTC(), Method: pages.Method, TotalMatching: len(hits)}
 	start := min(input.Offset, len(hits))
 	count := len(hits) - start
@@ -101,13 +112,15 @@ func (t Tool) Execute(ctx context.Context, input Input) (Output, error) {
 		out.NextOffset = &end
 	}
 	out.Results = hits[start:end]
+	fitSourceContext(out.Results, input.Limit)
 	for i := range out.Results {
 		out.Results[i].Rank = start + i + 1
 	}
 	return out, nil
 }
 
-// ranks wiki passages and episodes into one list
+// ranks wiki passages and episode notes into one list. If original dialogue also
+// matches, mergeSources combines this order with the source ranking before pagination.
 //
 // first we rank the semantic matches by cosine similarity, highest first. the stores
 // count a semantic match at 0.30 or higher. then we rank keyword matches by how many
