@@ -7,7 +7,11 @@ import os
 from pathlib import Path
 import re
 import sys
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import privacy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = re.compile(r"^mcp__system1__remember$")
@@ -35,13 +39,22 @@ def episode_id(result):
     return None
 
 
+class CaptureUnavailable(Exception):
+    """The server does not accept transcripts. Nothing was stored."""
+
+
 def send(endpoint, payload):
     request = Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
-    with urlopen(request, timeout=3) as response:
-        response.read()
+    try:
+        with urlopen(request, timeout=3) as response:
+            response.read()
+    except HTTPError as error:
+        if error.code in (404, 405):
+            raise CaptureUnavailable() from error
+        raise
 
 
-def capture(hook, state_dir=None, endpoint=None):
+def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
     transcript = hook.get("agent_transcript_path") or hook.get("transcript_path")
     if not transcript or not Path(transcript).is_file():
         return
@@ -132,7 +145,8 @@ def capture(hook, state_dir=None, endpoint=None):
                                 links.append({"episode_id": identifier, "captured_after": after})
                     item = {k: v for k, v in payload.items() if k != "internal_chat_message_metadata_passthrough"}
                     item_id = payload.get("id") or "item-" + hashlib.sha256(str(start).encode() + raw).hexdigest()[:32]
-                    messages.append({"id": item_id, "recorded_at": record.get("timestamp", ""), "turn_id": state.get("turn_id", ""), "item": item})
+                    # Links are read from the original item; only the redacted copy leaves the device.
+                    messages.append({"id": item_id, "recorded_at": record.get("timestamp", ""), "turn_id": state.get("turn_id", ""), "item": privacy.redact(item, level)})
                     state["last_id"] = item_id
                 lines += 1
                 if lines >= 128:
@@ -142,8 +156,14 @@ def capture(hook, state_dir=None, endpoint=None):
 
 
 if __name__ == "__main__":
+    hook = sys.stdin.read()
+    level = privacy.capture_level()
+    if level == privacy.OFF:
+        sys.exit(0)  # Not opted in: the transcript is never opened.
     try:
-        capture(json.load(sys.stdin))
+        capture(json.loads(hook), level=level)
+    except CaptureUnavailable:
+        sys.exit(0)  # The server has capture turned off. The cursor stays put.
     except Exception as error:
         # Report the failure without blocking the user's work. The cursor retries later.
         print("System1 conversation capture failed: " + str(error), file=sys.stderr)

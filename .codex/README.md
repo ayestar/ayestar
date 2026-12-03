@@ -19,7 +19,7 @@ source; edit the source here rather than files under `~/.codex/plugins/cache/`.
 The native `.codex-plugin/plugin.json` format is required for hook loading by
 the current Codex runtime. The portable manifest format currently skips hooks.
 
-Conversation capture runs as native asynchronous command hooks. Codex continues
+When capture is on (see below), it runs as native asynchronous command hooks. Codex continues
 while the hooks read and upload new transcript items; it does not wait for
 capture's file lock, parsing, or HTTP requests. The memory-guidance hook still
 loads the bundled instructions at session startup.
@@ -43,3 +43,36 @@ hook can resume from the saved cursor. There is no persistent background daemon.
 The transcript parser is Codex-specific and may need updating when Codex changes
 its transcript format. After source changes, restart the MCP server, refresh the
 plugin, and review the updated capture hooks in `/hooks` before using them.
+
+## Conversation capture (optional, off by default)
+
+Memory works without capture: the agent saves short notes with `remember` and
+finds them with `recall`. Capture adds the original conversation behind those
+notes, so `get_conversation` can show exactly what was said.
+
+**Turn it on**
+- Set `SYSTEM1_CAPTURE=conversation` in your shell profile (Codex hooks inherit
+  the environment Codex starts with).
+- `SYSTEM1_CAPTURE=full` also sends tool output (command output, file contents,
+  fetched pages). `SYSTEM1_CAPTURE=off` turns capture off.
+- `SYSTEM1_CAPTURE` overrides the plugin setting. To exclude a work repo, put
+  `export SYSTEM1_CAPTURE=off` in its `.envrc` (direnv) or start the agent
+  with it set.
+
+**What is sent.** Your messages and the agent's replies, the names and inputs of
+tools it called (long inputs are shortened), and links between `remember` notes
+and the point in the conversation where they were made. Tool output, images and
+attached files are replaced with a short placeholder unless capture is `full`.
+Hidden reasoning and system instructions are never sent.
+
+**Before it leaves this computer**, likely credentials are replaced with
+`[REDACTED:kind]`: API keys (OpenAI, Anthropic, Stripe, GitHub, AWS, Google,
+Slack), bearer tokens, JWTs, private keys, passwords in URLs, and values
+assigned to names such as `*_TOKEN`, `*_SECRET`, `password`. This catches common
+formats, not every secret.
+
+**When it is off**, the capture hooks exit before opening the transcript. Nothing
+is read and nothing is sent. Capture is decided on each user's computer, so one
+System1 server serves users with and without it.
+
+**Where it goes**: the System1 server in this plugin's `.mcp.json`.

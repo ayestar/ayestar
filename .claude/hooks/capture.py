@@ -5,7 +5,11 @@ import os
 import re
 from pathlib import Path
 import sys
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import privacy  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +20,20 @@ BLOCK_TYPES = {
 }
 
 
+class CaptureUnavailable(Exception):
+    """The server does not accept transcripts. Nothing was stored."""
+
+
 def send(endpoint, payload):
     request = Request(endpoint, json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"}, method="POST")
-    with urlopen(request, timeout=3) as response:
-        response.read()
+    try:
+        with urlopen(request, timeout=3) as response:
+            response.read()
+    except HTTPError as error:
+        if error.code in (404, 405):
+            raise CaptureUnavailable() from error
+        raise
 
 
 def episode_id(result):
@@ -80,7 +93,7 @@ def tail_digest(source, offset):
     return hashlib.sha256(source.read(size)).hexdigest()
 
 
-def capture(hook):
+def capture(hook, level=privacy.CONVERSATION):
     path = hook.get("agent_transcript_path") or hook.get("transcript_path")
     if not path or not Path(path).expanduser().is_file():
         return
@@ -144,7 +157,8 @@ def capture(hook):
                 message_id = record.get("uuid") or "item-" + hashlib.sha256(str(start).encode() + raw).hexdigest()[:32]
                 anchor = state.get("last_id", message_id)
                 links.extend(link_episodes(record, item["content"], anchor, calls))
-                messages.append({"id": message_id, "recorded_at": record.get("timestamp", ""), "item": item})
+                # Links are read from the original item; only the redacted copy leaves the device.
+                messages.append({"id": message_id, "recorded_at": record.get("timestamp", ""), "item": privacy.redact(item, level)})
                 state["last_id"] = message_id
                 if len(messages) >= 128:
                     flush()
@@ -152,8 +166,14 @@ def capture(hook):
 
 
 if __name__ == "__main__":
+    hook = sys.stdin.read()
+    level = privacy.capture_level()
+    if level == privacy.OFF:
+        sys.exit(0)  # Not opted in: the transcript is never opened.
     try:
-        capture(json.load(sys.stdin))
+        capture(json.loads(hook), level)
+    except CaptureUnavailable:
+        sys.exit(0)  # The server has capture turned off. The cursor stays put.
     except (OSError, ValueError, KeyError) as error:
         print("System1 conversation capture failed: " + str(error), file=sys.stderr)
         sys.exit(1)

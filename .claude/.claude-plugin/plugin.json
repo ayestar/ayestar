@@ -1,6 +1,20 @@
 {
   "name": "system1",
-  "version": "0.1.8",
-  "description": "Remember meaningful experiences and bring them to mind when they can help.",
-  "skills": "./system1-memory/"
+  "version": "0.2.0",
+  "description": "Remember meaningful experiences and bring them to mind when they can help. Optional, off-by-default transcript capture sends redacted conversation text to your System1 server.",
+  "skills": "./system1-memory/",
+  "userConfig": {
+    "capture": {
+      "type": "boolean",
+      "title": "Save conversation transcripts",
+      "description": "Off by default. When on, your messages and Claude's replies are sent to your System1 server so memories can cite and search the original conversation. Tool output, images and files are left out, long tool inputs are shortened, and likely secrets are removed on this computer before upload. Set SYSTEM1_CAPTURE=off in a project's environment to exclude that project.",
+      "default": false
+    },
+    "capture_tool_output": {
+      "type": "boolean",
+      "title": "Include tool output in transcripts",
+      "description": "Off by default. Only applies when transcripts are saved. Also sends command output, file contents and fetched pages, after removing likely secrets.",
+      "default": false
+    }
+  }
 }

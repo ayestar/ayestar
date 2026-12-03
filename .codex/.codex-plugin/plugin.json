@@ -1,7 +1,7 @@
 {
   "name": "system1",
-  "version": "0.1.8",
-  "description": "Capture meaningful experiences as episodic memories.",
+  "version": "0.2.0",
+  "description": "Capture meaningful experiences as episodic memories. Optional, off-by-default transcript capture (SYSTEM1_CAPTURE) sends redacted conversation text to your System1 server.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "hooks": "./hooks/hooks.json",

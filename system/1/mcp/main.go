@@ -25,7 +25,6 @@ func envOrDefault(name, fallback string) string {
 func main() {
 	test := flag.Bool("test", false, "run mcp server in test mode")
 	address := flag.String("addr", envOrDefault("SYSTEM1_ADDR", "0.0.0.0:8080"), "HTTP listen address")
-	capture := flag.Bool("capture", os.Getenv("SYSTEM1_CAPTURE") == "1", "accept transcript capture at /capture and offer get_conversation (env SYSTEM1_CAPTURE=1)")
 	dataDirectory := flag.String("data-dir", envOrDefault("SYSTEM1_DATA_DIR", "../../2/data"), "backend data directory containing episodes/, conversations/, and wikis/")
 	flag.Parse()
 
@@ -42,10 +41,7 @@ func main() {
 		log.Fatal(err)
 	}
 	episodes := &episode.JSONLEpisodeStore{Directory: episodeDirectory}
-	var conversations *conversation.JSONLStore
-	if *capture {
-		conversations = &conversation.JSONLStore{Directory: conversationDirectory}
-	}
+	conversations := &conversation.JSONLStore{Directory: conversationDirectory}
 	pendingEpisodes := &pending.FileStore{
 		Path:     filepath.Join(episodeDirectory, "pending.json"),
 		Episodes: &archive.JSONLStore{Path: filepath.Join(episodeDirectory, "episodes.jsonl")},
@@ -60,11 +56,7 @@ func main() {
 	mux := newHTTPHandler(episodes, conversations, pendingEpisodes, wikis, *test)
 	log.Printf("system1 MCP listening on http://%s/mcp", *address)
 	log.Printf("system1 episodes: %s", filepath.Join(episodeDirectory, "episodes.jsonl"))
-	if *capture {
-		log.Printf("system1 capture on; conversations: %s", conversationDirectory)
-	} else {
-		log.Printf("system1 capture off")
-	}
+	log.Printf("system1 conversations: %s", conversationDirectory)
 	log.Printf("system1 pending episodes: %s", pendingEpisodes.Path)
 	log.Printf("system1 wikis: %s", wikis.Directory)
 	if err := http.ListenAndServe(*address, mux); err != nil {
