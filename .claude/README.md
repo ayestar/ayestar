@@ -3,9 +3,12 @@
 Start System1 at `http://127.0.0.1:8080/mcp`, or set `SYSTEM1_URL` to its MCP URL
 (for example `http://100.89.133.110:8080/mcp`). From the repo root, run:
 
-```sh
-claude --plugin-dir ./.claude
+```text
+/plugin marketplace add ~/Desktop/mem/.claude
+/plugin install system1@mem-local
 ```
+
+Or, without installing: `claude --plugin-dir ./.claude`.
 
 The plugin loads the System1 memory skill at session start. It uses the same
 MCP server and memory store as the Codex plugin.

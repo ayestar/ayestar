@@ -1,0 +1,11 @@
+{
+  "name": "mem-local",
+  "owner": { "name": "System1" },
+  "plugins": [
+    {
+      "name": "system1",
+      "source": "./",
+      "description": "Remember meaningful experiences and bring them to mind when they can help."
+    }
+  ]
+}

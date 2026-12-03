@@ -36,7 +36,7 @@ already remembered. Ordinary conversation can pass without a memory; there is
 no per-turn checkpoint or quota.
 
 Supply only `content`: a short, concrete memory note that preserves what matters.
-What would you want to remember about this experience beyond the topic? Keep the details that carry that meaning, with the same degree of certainty as the original.
+Keep together the details you would look for together later. When a conversation moves between separate experiences, remember each in its own note. Describe what actually happened, to whom, and the details that distinguish it from a similar experience. Keep the original degree of certainty.
 Words such as "considering," "tried," and "decided" carry the status themselves.
 Avoid dialogue, conversational narration, and commentary about what has or has
 not been said. Include attribution when it changes the meaning.
