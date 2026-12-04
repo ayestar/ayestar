@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: mem
+      POSTGRES_PASSWORD: mem
+      POSTGRES_DB: mem
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mem"]
+      interval: 2s
+      retries: 30
+
+  system1:
+    build:
+      context: system
+      args:
+        SERVICE: 1/mcp
+    environment:
+      DATABASE_URL: postgres://mem:mem@postgres:5432/mem?sslmode=disable
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  system2:
+    build:
+      context: system
+      args:
+        SERVICE: 2/mcp
+    environment:
+      DATABASE_URL: postgres://mem:mem@postgres:5432/mem?sslmode=disable
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres:

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"time"
@@ -28,6 +29,20 @@ type Activity struct {
 	LastItemID     string     `json:"last_item_id,omitempty"`
 	IncompleteTail bool       `json:"incomplete_tail"`
 }
+
+type Upload struct {
+	ID         string          `json:"id"`
+	RecordedAt string          `json:"recorded_at,omitempty"`
+	TurnID     string          `json:"turn_id,omitempty"`
+	Item       json.RawMessage `json:"item"`
+}
+
+type Writer interface {
+	Append(ctx context.Context, conversationID string, items []Upload) error
+	Contains(ctx context.Context, conversationID, itemID string) (bool, error)
+}
+
+func ValidID(id string) bool { return validID.MatchString(id) }
 
 type Query struct {
 	ConversationID string `json:"conversation_id" jsonschema:"Conversation ID supplied by an episode."`

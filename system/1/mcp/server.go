@@ -6,16 +6,16 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"path/filepath"
 	"strings"
 
-	"mem/system/1/core/conversation"
 	ping "mem/system/1/core/tools/ping"
 	recalltool "mem/system/1/core/tools/recall"
 	episode "mem/system/1/core/tools/remember_episode"
 	transcripts "mem/system/2/core/conversation"
 	episode_store "mem/system/2/core/episode"
+	"mem/system/2/core/brain"
 	"mem/system/2/core/semantic"
+	"mem/system/2/core/store"
 	getconversation "mem/system/2/core/tools/get_conversation_context"
 	getwiki "mem/system/2/core/tools/get_wiki"
 	"mem/system/2/core/tools/mcpschema"
@@ -152,23 +152,14 @@ func writes(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: false, DestructiveHint: &no, OpenWorldHint: &no}
 }
 
-func newHTTPHandler(episodes *episode.JSONLEpisodeStore, conversations *conversation.JSONLStore, pending episode.Enqueuer, wikis *wiki.FileStore, test bool) http.Handler {
-	var reader transcripts.Reader
-	if conversations != nil {
-		reader = &transcripts.JSONLStore{Directory: conversations.Directory}
-	}
-	server := newServer(
-		&episode.QueuedStore{Archive: episodes, Pending: pending}, wikis,
-		episode_store.SearchStore{Reader: &episode_store.JSONLStore{Path: filepath.Join(episodes.Directory, "episodes.jsonl")},
-			Vectors: semantic.FileStore{Directory: episodes.Directory, Model: wikis.Embeddings}}, wikis.Embeddings,
-		reader, test,
-	)
+func newHTTPHandler(backend *store.Backend, model semantic.Embedder, brainID string, test bool) http.Handler {
+	server := newServer(backend.Episodes, backend.Wikis, backend.EpisodeSearch, model, backend.Conversations, test)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
-	if conversations != nil {
-		mux.HandleFunc("POST /capture", newCaptureHandler(episodes, conversations))
-	}
-	return mux
+	mux.HandleFunc("POST /capture", newCaptureHandler(backend.Episodes, backend.Conversations))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(brain.With(r.Context(), brainID)))
+	})
 }

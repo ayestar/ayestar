@@ -1,4 +1,4 @@
-package pending
+package jsonl
 
 import (
 	"context"
@@ -14,14 +14,14 @@ import (
 	"time"
 
 	"mem/system/2/core/episode"
+	"mem/system/2/core/episode/pending"
 
 	"github.com/gofrs/flock"
 )
 
-type FileStore struct {
+type Pending struct {
 	Path     string
 	Episodes episode.Reader
-	now      func() time.Time
 }
 
 type lease struct {
@@ -40,14 +40,7 @@ type state struct {
 	Pending map[string]entry `json:"pending"`
 }
 
-func (s *FileStore) time() time.Time {
-	if s.now != nil {
-		return s.now().UTC()
-	}
-	return time.Now().UTC()
-}
-
-func (s *FileStore) update(ctx context.Context, change func(*state, time.Time) (bool, error)) error {
+func (s *Pending) update(ctx context.Context, change func(*state, time.Time) (bool, error)) error {
 	if strings.TrimSpace(s.Path) == "" || s.Episodes == nil {
 		return errors.New("pending file and episode reader are required")
 	}
@@ -101,7 +94,7 @@ func (s *FileStore) update(ctx context.Context, change func(*state, time.Time) (
 		current.Pending[e.ID] = entry{RecordedAt: e.RecordedAt}
 	}
 	current.Cursor = source.TotalMatching
-	now := s.time()
+	now := time.Now().UTC()
 	for id, e := range current.Pending {
 		if id == "" || e.RecordedAt.IsZero() {
 			return errors.New("invalid pending episode reference")
@@ -119,32 +112,14 @@ func (s *FileStore) update(ctx context.Context, change func(*state, time.Time) (
 	if !changed && !modified {
 		return nil
 	}
-	return s.write(ctx, current)
-}
-
-func (s *FileStore) write(ctx context.Context, current state) error {
-	file, err := os.CreateTemp(filepath.Dir(s.Path), ".pending-*")
+	encoded, err := json.Marshal(current)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := json.NewEncoder(file).Encode(current); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), s.Path)
+	return writeAtomic(ctx, s.Path, append(encoded, '\n'))
 }
 
-func (s *FileStore) Enqueue(ctx context.Context, id string) error {
+func (s *Pending) Enqueue(ctx context.Context, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return errors.New("episode ID is required")
 	}
@@ -165,12 +140,12 @@ func (s *FileStore) Enqueue(ctx context.Context, id string) error {
 	})
 }
 
-func (s *FileStore) List(ctx context.Context) ([]Reference, error) {
-	result := make([]Reference, 0)
+func (s *Pending) List(ctx context.Context) ([]pending.Reference, error) {
+	result := make([]pending.Reference, 0)
 	err := s.update(ctx, func(current *state, _ time.Time) (bool, error) {
 		for id, e := range current.Pending {
 			if e.Claim == nil {
-				result = append(result, Reference{EpisodeID: id, RecordedAt: e.RecordedAt})
+				result = append(result, pending.Reference{EpisodeID: id, RecordedAt: e.RecordedAt})
 			}
 		}
 		return false, nil
@@ -187,45 +162,27 @@ func (s *FileStore) List(ctx context.Context) ([]Reference, error) {
 	return result, nil
 }
 
-func selectedIDs(ids []string) ([]string, error) {
-	if len(ids) == 0 {
-		return nil, errors.New("select at least one episode")
-	}
-	seen := make(map[string]bool, len(ids))
-	result := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if strings.TrimSpace(id) == "" {
-			return nil, errors.New("episode IDs must not be blank")
-		}
-		if !seen[id] {
-			result = append(result, id)
-			seen[id] = true
-		}
-	}
-	return result, nil
-}
-
-func (s *FileStore) Claim(ctx context.Context, ids []string, owner string, lifetime time.Duration) (Claim, error) {
-	selected, err := selectedIDs(ids)
+func (s *Pending) Claim(ctx context.Context, ids []string, owner string, lifetime time.Duration) (pending.Claim, error) {
+	selected, err := pending.SelectIDs(ids)
 	if err != nil {
-		return Claim{}, err
+		return pending.Claim{}, err
 	}
 	if strings.TrimSpace(owner) == "" || lifetime <= 0 {
-		return Claim{}, errors.New("claim owner and positive lifetime are required")
+		return pending.Claim{}, errors.New("claim owner and positive lifetime are required")
 	}
-	var result Claim
+	var result pending.Claim
 	err = s.update(ctx, func(current *state, now time.Time) (bool, error) {
 		for _, id := range selected {
 			e, exists := current.Pending[id]
 			if !exists || e.Claim != nil {
-				return false, fmt.Errorf("%w: %s", ErrUnavailable, id)
+				return false, fmt.Errorf("%w: %s", pending.ErrUnavailable, id)
 			}
 		}
 		var token [16]byte
 		if _, err := rand.Read(token[:]); err != nil {
 			return false, err
 		}
-		result = Claim{ID: hex.EncodeToString(token[:]), Owner: owner, EpisodeIDs: selected, ExpiresAt: now.Add(lifetime)}
+		result = pending.Claim{ID: hex.EncodeToString(token[:]), Owner: owner, EpisodeIDs: selected, ExpiresAt: now.Add(lifetime)}
 		for _, id := range selected {
 			e := current.Pending[id]
 			e.Claim = &lease{ID: result.ID, Owner: owner, ExpiresAt: result.ExpiresAt}
@@ -234,22 +191,15 @@ func (s *FileStore) Claim(ctx context.Context, ids []string, owner string, lifet
 		return true, nil
 	})
 	if err != nil {
-		return Claim{}, err
+		return pending.Claim{}, err
 	}
 	return result, nil
 }
 
-func validateClaim(claim Claim) ([]string, error) {
-	if claim.ID == "" || strings.TrimSpace(claim.Owner) == "" {
-		return nil, errors.New("claim ID and owner are required")
-	}
-	return selectedIDs(claim.EpisodeIDs)
-}
-
-func (s *FileStore) changeClaim(ctx context.Context, claim Claim, operation string, lifetime time.Duration) (Claim, error) {
-	ids, err := validateClaim(claim)
+func (s *Pending) changeClaim(ctx context.Context, claim pending.Claim, operation string, lifetime time.Duration) (pending.Claim, error) {
+	ids, err := claim.Validate()
 	if err != nil {
-		return Claim{}, err
+		return pending.Claim{}, err
 	}
 	result := claim
 	err = s.update(ctx, func(current *state, now time.Time) (bool, error) {
@@ -259,7 +209,7 @@ func (s *FileStore) changeClaim(ctx context.Context, claim Claim, operation stri
 				continue
 			}
 			if !exists || e.Claim == nil || e.Claim.ID != claim.ID || e.Claim.Owner != claim.Owner {
-				return false, fmt.Errorf("%w: %s", ErrClaimLost, id)
+				return false, fmt.Errorf("%w: %s", pending.ErrClaimLost, id)
 			}
 		}
 		modified := false
@@ -284,24 +234,24 @@ func (s *FileStore) changeClaim(ctx context.Context, claim Claim, operation stri
 		return modified, nil
 	})
 	if err != nil {
-		return Claim{}, err
+		return pending.Claim{}, err
 	}
 	return result, nil
 }
 
-func (s *FileStore) Renew(ctx context.Context, claim Claim, lifetime time.Duration) (Claim, error) {
+func (s *Pending) Renew(ctx context.Context, claim pending.Claim, lifetime time.Duration) (pending.Claim, error) {
 	if lifetime <= 0 {
-		return Claim{}, errors.New("positive claim lifetime is required")
+		return pending.Claim{}, errors.New("positive claim lifetime is required")
 	}
 	return s.changeClaim(ctx, claim, "renew", lifetime)
 }
 
-func (s *FileStore) Complete(ctx context.Context, claim Claim) error {
+func (s *Pending) Complete(ctx context.Context, claim pending.Claim) error {
 	_, err := s.changeClaim(ctx, claim, "complete", 0)
 	return err
 }
 
-func (s *FileStore) Release(ctx context.Context, claim Claim) error {
+func (s *Pending) Release(ctx context.Context, claim pending.Claim) error {
 	_, err := s.changeClaim(ctx, claim, "release", 0)
 	return err
 }

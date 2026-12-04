@@ -10,12 +10,17 @@ The canonical agent instructions are [core/dreamer/instructions.md](core/dreamer
 
 ### data
 
-Default backend storage lives in [data/](data/): `episodes/`, `conversations/`,
-and `wikis/`. Both MCP servers default there when launched from their respective
-`mcp/` directories. Data location overrides remain available for other deployments.
+there are a few data backends availible
+
+- postgres with pgvector when `DATABASE_URL` is set ([core/store/postgres](core/store/postgres))
+- JSONL files under `-data-dir` otherwise ([core/store/jsonl](core/store/jsonl)):
+  `episodes/`, `conversations/`, `wikis/`, and `dreamer-events/`
 
 
 ### running
+`docker compose up` from the repo root starts Postgres and both servers.
+
+you can also just run each server yourself with `go run .`
 
 to test in codex, run this:
 

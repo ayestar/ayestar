@@ -308,7 +308,7 @@ func CanonicalEpisodeReferences(content string, resolved map[string]string) stri
 	return content
 }
 
-func parseFile(source string) (Wiki, error) {
+func ParseFile(source string) (Wiki, error) {
 	source = strings.ReplaceAll(source, "\r\n", "\n")
 	if !strings.HasPrefix(source, "---\n") {
 		return Wiki{}, errors.New("wiki file requires id frontmatter")
@@ -343,7 +343,7 @@ func parseFile(source string) (Wiki, error) {
 	return page, err
 }
 
-func encodeFile(page Wiki) string {
+func EncodeFile(page Wiki) string {
 	header := "---\nid: " + page.ID
 	if page.CreatedAt != "" {
 		header += "\ncreated_at: " + page.CreatedAt

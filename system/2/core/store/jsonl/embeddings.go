@@ -1,14 +1,15 @@
-package semantic
+package jsonl
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 
-	"mem/system/2/core/internal/storefile"
+	"mem/system/2/core/semantic"
 )
 
 type embeddingIndex struct {
@@ -16,17 +17,17 @@ type embeddingIndex struct {
 	Vectors map[string][]float32 `json:"vectors"`
 }
 
-// FileStore caches normalized embeddings on disk by content fingerprint and model.
-type FileStore struct {
+// Embeddings caches normalized embeddings on disk by content fingerprint and model.
+type Embeddings struct {
 	Directory string
-	Model     Embedder
+	Model     semantic.Embedder
 }
 
-func (s FileStore) Vectors(ctx context.Context, texts map[string]string) (map[string][]float32, error) {
+func (s Embeddings) vectors(ctx context.Context, texts map[string]string) (map[string][]float32, error) {
 	if s.Model == nil {
 		return nil, errors.New("semantic search has no embedding model configured")
 	}
-	unlock, err := storefile.Lock(ctx, s.Directory, ".embeddings.lock", true)
+	unlock, err := lock(ctx, s.Directory, ".embeddings.lock", true)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +65,7 @@ func (s FileStore) Vectors(ctx context.Context, texts map[string]string) (map[st
 		for i, key := range batch {
 			texts[i] = missing[key]
 		}
-		embedded, err := Embed(ctx, s.Model, texts)
+		embedded, err := semantic.Embed(ctx, s.Model, texts)
 		if err != nil {
 			return nil, err
 		}
@@ -77,8 +78,28 @@ func (s FileStore) Vectors(ctx context.Context, texts map[string]string) (map[st
 	if err != nil {
 		return nil, err
 	}
-	if err := storefile.WriteAtomic(ctx, path, data); err != nil {
+	if err := writeAtomic(ctx, path, data); err != nil {
 		return nil, err
 	}
 	return vectors, nil
+}
+
+func (s Embeddings) Ensure(ctx context.Context, texts map[string]string) error {
+	_, err := s.vectors(ctx, texts)
+	return err
+}
+
+func (s Embeddings) Similarities(ctx context.Context, query []float32, texts map[string]string) (map[string]float64, error) {
+	vectors, err := s.vectors(ctx, texts)
+	if err != nil {
+		return nil, err
+	}
+	scores := make(map[string]float64, len(vectors))
+	for key, vector := range vectors {
+		if len(vector) != len(query) {
+			return nil, fmt.Errorf("embedding dimensions differ for %q", key)
+		}
+		scores[key] = semantic.Cosine(query, vector)
+	}
+	return scores, nil
 }

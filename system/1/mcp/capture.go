@@ -1,20 +1,24 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
-	"mem/system/1/core/conversation"
-	episode "mem/system/1/core/tools/remember_episode"
+	"mem/system/2/core/conversation"
 )
 
-func newCaptureHandler(episodes *episode.JSONLEpisodeStore, conversations conversation.Store) http.HandlerFunc {
+type conversationLinker interface {
+	LinkConversation(ctx context.Context, episodeID, conversationID, capturedAfter string) error
+}
+
+func newCaptureHandler(episodes conversationLinker, conversations conversation.Writer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			ConversationID string                 `json:"conversation_id"`
-			Messages       []conversation.Message `json:"messages"`
-			EpisodeID      string                 `json:"episode_id,omitempty"`
-			CapturedAfter  string                 `json:"captured_after,omitempty"`
+			ConversationID string                `json:"conversation_id"`
+			Messages       []conversation.Upload `json:"messages"`
+			EpisodeID      string                `json:"episode_id,omitempty"`
+			CapturedAfter  string                `json:"captured_after,omitempty"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20)).Decode(&input); err != nil {
 			http.Error(w, "invalid capture", http.StatusBadRequest)

@@ -6,13 +6,10 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
-	"mem/system/2/core/activity"
-	"mem/system/2/core/conversation"
-	"mem/system/2/core/episode"
-	"mem/system/2/core/episode/pending"
+	"mem/system/2/core/brain"
+	"mem/system/2/core/store"
 	"mem/system/2/core/wiki"
 )
 
@@ -25,34 +22,38 @@ func envOrDefault(name, fallback string) string {
 
 func main() {
 	address := flag.String("addr", envOrDefault("SYSTEM2_ADDR", "0.0.0.0:8081"), "HTTP listen address")
+	databaseURL := flag.String("database-url", os.Getenv("DATABASE_URL"), "Postgres connection URL; when empty, files under -data-dir are used")
 	dataDirectory := flag.String("data-dir", envOrDefault("SYSTEM2_DATA_DIR", "../data"), "backend data directory containing episodes/, conversations/, and wikis/")
+	brainID := flag.String("brain", envOrDefault("MEM_BRAIN", "default"), "brain served to every request. can be empty once auth works")
 	claimLifetime := flag.Duration("claim-lifetime", 10*time.Minute, "lifetime of a dreamer claim; renewal extends it by this duration")
 	flag.Parse()
 	if *claimLifetime <= 0 {
 		log.Fatal("claim-lifetime must be positive")
 	}
-	directory, err := filepath.Abs(*dataDirectory)
+
+	ctx := context.Background()
+	backend, err := store.Open(ctx, store.Config{DatabaseURL: *databaseURL, DataDir: *dataDirectory, Brain: *brainID, Embeddings: wiki.OpenAIEmbeddingsFromEnv()})
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer backend.Close()
+	go backend.Wikis.WarmSearch(brain.With(ctx, *brainID))
 
-	// setup stores
-	episodes := &episode.JSONLStore{Path: filepath.Join(directory, "episodes", "episodes.jsonl")}
-	conversations := &conversation.JSONLStore{Directory: filepath.Join(directory, "conversations")}
-	work := &pending.FileStore{Path: filepath.Join(directory, "episodes", "pending.json"), Episodes: episodes}
-	wikis := &wiki.FileStore{Directory: filepath.Join(directory, "wikis"), Embeddings: wiki.OpenAIEmbeddingsFromEnv()}
-	go wikis.WarmSearch(context.Background())
 	log.Printf("system2 MCP listening on http://%s/mcp", *address)
-	log.Printf("system2 episodes: %s", episodes.Path)
-	log.Printf("system2 conversations: %s", conversations.Directory)
-	log.Printf("system2 wikis: %s", wikis.Directory)
-	log.Printf("system2 pending episodes: %s", work.Path)
+	if *databaseURL != "" {
+		log.Printf("system2 storage: postgres, brain %s", *brainID)
+	} else {
+		log.Printf("system2 storage: files in %s", *dataDirectory)
+	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", newHTTPHandler(episodes, conversations, wikis, work, *claimLifetime))
+	mux.Handle("/mcp", newHTTPHandler(backend.Episodes, backend.Conversations, backend.Wikis, backend.Pending, *claimLifetime))
 
 	// server also handles supervisor event endpoints
-	mux.Handle("/dreamer-events", activityHandler(activity.FileStore{Directory: filepath.Join(directory, "dreamer-events")}))
-	if err := http.ListenAndServe(*address, mux); err != nil {
+	mux.Handle("/dreamer-events", activityHandler(backend.Activity))
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(brain.With(r.Context(), *brainID)))
+	})
+	if err := http.ListenAndServe(*address, handler); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	archive "mem/system/2/core/episode"
 )
 
 const RememberEpisodeName = "remember"
@@ -32,9 +34,8 @@ type Episode struct {
 	CapturedAfter  string    `json:"captured_after,omitempty"`
 }
 
-// abstract store. right now we're using the json episode store
 type EpisodeStore interface {
-	Save(context.Context, Episode) error
+	Save(context.Context, archive.Episode) error
 }
 
 type RememberEpisode struct {
@@ -62,11 +63,11 @@ func (t RememberEpisode) Execute(ctx context.Context, in RememberEpisodeInput) (
 	// instantiate episode with recorded time
 	episode := Episode{
 		ID: hex.EncodeToString(id[:]), Content: in.Content,
-		RecordedAt: time.Now().UTC(),
+		RecordedAt: time.Now().UTC().Truncate(time.Microsecond),
 	}
 
 	// save
-	if err := t.Store.Save(ctx, episode); err != nil {
+	if err := t.Store.Save(ctx, archive.Episode{ID: episode.ID, Content: episode.Content, RecordedAt: episode.RecordedAt}); err != nil {
 		return Episode{}, fmt.Errorf("save episode: %w", err)
 	}
 	return episode, nil

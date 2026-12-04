@@ -1,7 +1,6 @@
 package wiki
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -18,43 +17,28 @@ type rankedWiki struct {
 	rank     float64
 }
 
-func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult, error) {
+func (pages Pages) Search(query SearchQuery, similarities map[string]float64) (SearchResult, error) {
 	if err := query.Validate(); err != nil {
 		return SearchResult{}, err
 	}
 	query.Query = strings.TrimSpace(query.Query)
 	keywords := searchKeywords(query.Keywords)
 	result := SearchResult{Method: "keyword", Matches: []Match{}}
-	var pages map[string]storedWiki
-	var vectors map[string][]float32
-	var queryVector []float32
-
-	var err error
-	if query.Query == "" {
-		pages, err = s.snapshot(ctx)
-	} else {
+	if query.Query != "" {
 		result.Method = "semantic"
 		if len(keywords) > 0 {
 			result.Method = "hybrid"
 		}
-		pages, vectors, err = s.embeddingSnapshot(ctx)
-	}
-	if err != nil {
-		return SearchResult{}, err
-	}
-	if query.Query != "" && len(pages) > 0 {
-		queryVector, err = query.QueryVector(ctx, s.Embeddings)
-		if err != nil {
-			return SearchResult{}, err
+		if len(pages) > 0 && similarities == nil {
+			return SearchResult{}, errors.New("semantic wiki search requires section similarities")
 		}
+	} else {
+		similarities = nil
 	}
 
 	matches := make([]rankedWiki, 0)
-	for _, record := range pages {
-		if err := ctx.Err(); err != nil {
-			return SearchResult{}, err
-		}
-		match, err := matchWiki(record.page, keywords, queryVector, vectors)
+	for _, page := range pages {
+		match, err := matchWiki(page, keywords, similarities)
 		if err != nil {
 			return SearchResult{}, err
 		}
@@ -72,7 +56,7 @@ func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult
 	end := start + count
 	for _, ranked := range matches[start:end] {
 		match := ranked.match
-		match.Wiki = hydrate(pages, match.Wiki.ID)
+		match.Wiki = pages.Hydrate(match.Wiki.ID)
 		result.Matches = append(result.Matches, match)
 	}
 	result.HasMore = end < len(matches)
@@ -82,7 +66,7 @@ func (s *FileStore) Search(ctx context.Context, query SearchQuery) (SearchResult
 	return result, nil
 }
 
-func matchWiki(page Wiki, keywords []keyword, queryVector []float32, vectors map[string][]float32) (rankedWiki, error) {
+func matchWiki(page Wiki, keywords []keyword, similarities map[string]float64) (rankedWiki, error) {
 	ranked := rankedWiki{match: Match{Wiki: page}}
 	var title []string
 	if len(keywords) > 0 {
@@ -96,12 +80,11 @@ func matchWiki(page Wiki, keywords []keyword, queryVector []float32, vectors map
 	}
 	for _, section := range page.Sections {
 		match := SectionMatch{ID: section.ID, Label: section.Label, Text: section.Text, Citations: section.Citations, MatchedKeywords: []string{}}
-		if queryVector != nil {
-			vector := vectors[section.Fingerprint]
-			if len(vector) != len(queryVector) {
-				return rankedWiki{}, fmt.Errorf("embedding dimensions differ for wiki section %q", section.ID)
+		if similarities != nil {
+			similarity, ok := similarities[section.Fingerprint]
+			if !ok {
+				return rankedWiki{}, fmt.Errorf("no embedding for wiki section %q", section.ID)
 			}
-			similarity := semantic.Cosine(queryVector, vector)
 			match.SemanticSimilarity = &similarity
 			if similarity >= semantic.MinimumSimilarity {
 				match.MatchedBy = append(match.MatchedBy, "semantic")

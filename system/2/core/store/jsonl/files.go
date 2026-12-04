@@ -1,8 +1,11 @@
-package storefile
+package jsonl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +14,39 @@ import (
 	"github.com/gofrs/flock"
 )
 
-func Lock(ctx context.Context, directory, name string, write bool) (func(), error) {
+// read a jsonl file into a list of a generic type
+func readFile[T any](ctx context.Context, path string) ([]T, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	records := make([]T, 0)
+	decoder := json.NewDecoder(file)
+	decoder.UseNumber()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		var record T
+		err := decoder.Decode(&record)
+		switch {
+		case errors.Is(err, io.EOF):
+			return records, false, nil
+		case errors.Is(err, io.ErrUnexpectedEOF):
+			return records, true, nil
+		case err != nil:
+			return nil, false, fmt.Errorf("decode record %d: %w", len(records)+1, err)
+		default:
+			records = append(records, record)
+		}
+	}
+}
+
+func lock(ctx context.Context, directory, name string, write bool) (func(), error) {
 	if strings.TrimSpace(directory) == "" {
 		return nil, errors.New("store directory is not configured")
 	}
@@ -40,7 +75,7 @@ func Lock(ctx context.Context, directory, name string, write bool) (func(), erro
 	return func() { _ = lock.Close() }, nil
 }
 
-func WriteAtomic(ctx context.Context, path string, data []byte) error {
+func writeAtomic(ctx context.Context, path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".store-*")
 	if err != nil {
 		return err

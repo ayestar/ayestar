@@ -61,17 +61,13 @@ func episodeSimilarities(ctx context.Context, store semantic.VectorStore, query 
 		keys[i] = fmt.Sprintf("%x", sha256.Sum256([]byte(note.Content)))
 		texts[keys[i]] = note.Content
 	}
-	vectors, err := store.Vectors(ctx, texts)
+	similarities, err := store.Similarities(ctx, query, texts)
 	if err != nil {
 		return nil, err
 	}
 	scores := make(map[string]float64, len(records))
 	for i, note := range records {
-		vector := vectors[keys[i]]
-		if len(vector) != len(query) {
-			return nil, fmt.Errorf("embedding dimensions differ for episode %q", note.ID)
-		}
-		scores[note.ID] = semantic.Cosine(query, vector)
+		scores[note.ID] = similarities[keys[i]]
 	}
 	return scores, nil
 }

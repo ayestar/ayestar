@@ -9,8 +9,17 @@ import (
 // id prefix length
 const referencePrefixLength = 8
 
+const PrefixLength = referencePrefixLength
+
 // get prefix of episode id
 func citationPrefix(id string) string { return id[:min(len(id), referencePrefixLength)] }
+
+func Citation(id string, prefixShared bool) string {
+	if prefixShared {
+		return "episode:" + id
+	}
+	return "episode:" + citationPrefix(id)
+}
 
 // resolves requested potential episode ids
 // returns (resolved ids, unresolved ids, error)

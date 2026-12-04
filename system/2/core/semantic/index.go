@@ -15,7 +15,8 @@ type Embedder interface {
 }
 
 type VectorStore interface {
-	Vectors(context.Context, map[string]string) (map[string][]float32, error)
+	Ensure(ctx context.Context, texts map[string]string) error
+	Similarities(ctx context.Context, query []float32, texts map[string]string) (map[string]float64, error)
 }
 
 type Query struct {

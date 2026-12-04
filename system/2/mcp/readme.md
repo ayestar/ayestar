@@ -29,6 +29,6 @@ Claims last ten minutes by default; `-claim-lifetime 20m` changes that duration.
 A lost claim must be acquired again before continuing its reconciliation.
 Claims coordinate episodes; they do not lock wiki pages.
 
-Pending state uses `episodes/pending.json`, shared with System1's current local
-backend. The existing pending backend handles recovery and claim expiry. These
+Pending state is the `pending_episodes` table or `episodes/pending.jsonl`, depending on the data backend being used. System1 queues an episode in the
+same transaction that saves it, and expired claims become available again. These
 MCP tools do not add scheduling or automatic dreamer startup.
