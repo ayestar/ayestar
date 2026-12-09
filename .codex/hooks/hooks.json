@@ -8,7 +8,7 @@
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/hooks/session_start.py\"",
             "timeout": 5,
-            "statusMessage": "Loading System1 memory guidance"
+            "statusMessage": "Loading Ayestar memory guidance"
           }
         ]
       },

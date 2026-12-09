@@ -3,6 +3,7 @@ module mem/system/1/mcp
 go 1.26.0
 
 require (
+	github.com/coreos/go-oidc/v3 v3.17.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	mem/system/1/core v0.0.0
 	mem/system/2/core v0.0.0
@@ -13,6 +14,7 @@ replace mem/system/1/core => ../core
 replace mem/system/2/core => ../../2/core
 
 require (
+	github.com/go-jose/go-jose/v4 v4.1.3 // indirect
 	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

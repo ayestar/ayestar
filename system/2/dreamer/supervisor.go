@@ -23,6 +23,9 @@ type supervisor struct {
 	episodeAge   time.Duration
 	wikiInterval time.Duration
 	nextWiki     time.Time
+	secret       []byte // secret the supervisor sends to the dreamers to connect to the mcp
+	networksURL  string
+	networkWikis map[string]time.Time
 }
 
 // run this bitch!
@@ -53,7 +56,7 @@ func (s *supervisor) run(ctx context.Context) {
 		}
 		switch {
 		case s.harness == "none":
-			recordEvent(s.historyURL, activity.Event{At: wake.At, RunID: rand.Text(), Dreamer: wake.Dreamer, Reason: wake.Reason, Pending: wake.Pending, Status: "triggered"})
+			recordEvent(s.historyURL, s.token(wake.Network), activity.Event{At: wake.At, RunID: rand.Text(), Dreamer: wake.Dreamer, Reason: wake.Reason, Pending: wake.Pending, Status: "triggered"})
 		case finished == nil:
 			startRun(wake)
 		case wake.Dreamer == wikiMaintenance && active == episodeReconciliation && waitingWiki == nil:
@@ -80,6 +83,20 @@ func (s *supervisor) run(ctx context.Context) {
 			}
 		case <-pollTimer.C:
 			pollTimer.Reset(s.poll)
+			if s.secret != nil {
+				if finished != nil {
+					continue
+				}
+				wake, due, err := s.nextNetworkWake(ctx)
+				if err != nil {
+					if ctx.Err() == nil {
+						log.Printf("checking networks: %v", err)
+					}
+				} else if due {
+					handleWake(wake)
+				}
+				continue
+			}
 			out, err := listPending(ctx, client, s.endpoint)
 			if err != nil {
 				if ctx.Err() == nil {
@@ -87,7 +104,11 @@ func (s *supervisor) run(ctx context.Context) {
 				}
 				continue
 			}
-			if event, due := s.checkEpisodes(out.CurrentTime, out.References); due {
+			var oldest time.Time
+			if len(out.References) > 0 {
+				oldest = out.References[0].RecordedAt
+			}
+			if event, due := s.checkEpisodes(out.CurrentTime, len(out.References), oldest); due {
 				handleWake(event)
 			}
 			if event, due := s.checkWikis(time.Now().UTC()); due {

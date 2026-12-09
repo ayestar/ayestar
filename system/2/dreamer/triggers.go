@@ -2,8 +2,6 @@ package main
 
 import (
 	"time"
-
-	"mem/system/2/core/episode/pending"
 )
 
 const (
@@ -16,20 +14,21 @@ type trigger struct {
 	Dreamer string    `json:"dreamer"`
 	Reason  string    `json:"reason"`
 	Pending int       `json:"pending_episodes,omitempty"`
+	Network string    `json:"network,omitempty"`
 }
 
 // return a dreamer episode-reconciler trigger if there are valid episodes
-func (s *supervisor) checkEpisodes(now time.Time, refs []pending.Reference) (trigger, bool) {
+func (s *supervisor) checkEpisodes(now time.Time, count int, oldest time.Time) (trigger, bool) {
 	var reason string
 	switch {
-	case len(refs) >= s.episodeCount:
+	case count >= s.episodeCount:
 		reason = "episode_count"
-	case len(refs) > 0 && now.Sub(refs[0].RecordedAt) >= s.episodeAge:
+	case count > 0 && now.Sub(oldest) >= s.episodeAge:
 		reason = "episode_age"
 	default:
 		return trigger{}, false
 	}
-	return trigger{At: now, Dreamer: episodeReconciliation, Reason: reason, Pending: len(refs)}, true
+	return trigger{At: now, Dreamer: episodeReconciliation, Reason: reason, Pending: count}, true
 }
 
 // return a dreamer wiki-maintainer trigger if its time, as determined by the specified interval

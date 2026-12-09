@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import privacy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = re.compile(r"^mcp__system1__remember$")
+TOOL = re.compile(r"^mcp__ayestar__remember$")
 TYPES = {"message", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "web_search_call"}
 
 
@@ -61,9 +61,11 @@ def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
     transcript = Path(transcript).resolve()
     if endpoint is None:
         config = json.loads((ROOT / ".mcp.json").read_text())
-        endpoint = config["mcpServers"]["system1"]["url"].removesuffix("/mcp") + "/capture"
+        endpoint = config["mcpServers"]["ayestar"]["url"].removesuffix("/mcp") + "/capture"
+    if endpoint == "https://www.ayestar.com/capture":
+        return  # The hosted service supports MCP tools only.
     # State is only a cursor. The server owns the saved conversation.
-    state_dir = Path(state_dir or Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "system1-capture")
+    state_dir = Path(state_dir or Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "ayestar-capture")
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = hashlib.sha256((endpoint + str(transcript)).encode()).hexdigest()
     state_path = state_dir / (key + ".json")
@@ -124,7 +126,7 @@ def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
                     state["turn_id"] = payload.get("turn_id")
                 elif kind == "event_msg" and payload.get("type") == "item_completed":
                     item = payload.get("item", {})
-                    if item.get("type") == "McpToolCall" and item.get("server") == "system1" and item.get("tool") == "remember" and item.get("status") == "completed":
+                    if item.get("type") == "McpToolCall" and item.get("server") == "ayestar" and item.get("tool") == "remember" and item.get("status") == "completed":
                         identifier = episode_id(item.get("result"))
                         after = state.setdefault("boundaries", {}).pop(item.get("id"), state.get("last_id"))
                         if identifier and after:
@@ -166,5 +168,5 @@ if __name__ == "__main__":
         sys.exit(0)  # The server has capture turned off. The cursor stays put.
     except Exception as error:
         # Report the failure without blocking the user's work. The cursor retries later.
-        print("System1 conversation capture failed: " + str(error), file=sys.stderr)
+        print("Ayestar conversation capture failed: " + str(error), file=sys.stderr)
         sys.exit(1)

@@ -22,21 +22,21 @@ func (s *Activity) Record(ctx context.Context, event activity.Event) error {
 	if err != nil {
 		return err
 	}
-	return s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO dreamer_events (brain_id, at, run_id, status, event) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (brain_id, run_id, status) DO UPDATE SET at = excluded.at, event = excluded.event`,
-			brain, event.At, event.RunID, event.Status, data)
+			INSERT INTO dreamer_events (network_id, at, run_id, status, event) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (network_id, run_id, status) DO UPDATE SET at = excluded.at, event = excluded.event`,
+			network, event.At, event.RunID, event.Status, data)
 		return err
 	})
 }
 
 func (s *Activity) Recent(ctx context.Context, limit int) ([]activity.Event, error) {
 	events := make([]activity.Event, 0)
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		rows, err := tx.Query(ctx, `
-			SELECT event FROM dreamer_events WHERE brain_id = $1
-			ORDER BY at DESC, run_id DESC, status DESC LIMIT $2`, brain, limit)
+			SELECT event FROM dreamer_events WHERE network_id = $1
+			ORDER BY at DESC, run_id DESC, status DESC LIMIT $2`, network, limit)
 		if err != nil {
 			return err
 		}

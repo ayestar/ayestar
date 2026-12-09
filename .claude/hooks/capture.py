@@ -13,7 +13,7 @@ import privacy  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REMEMBER_TOOLS = {"mcp__system1__remember", "mcp__plugin_system1_system1__remember"}
+REMEMBER_TOOLS = {"mcp__ayestar__remember", "mcp__plugin_ayestar_ayestar__remember"}
 BLOCK_TYPES = {
     "text", "image", "document", "tool_use", "tool_result",
     "server_tool_use", "web_search_tool_result", "web_fetch_tool_result",
@@ -103,11 +103,13 @@ def capture(hook, level=privacy.CONVERSATION):
         conversation_id += "-" + transcript.stem
 
     config = json.loads((ROOT / ".mcp.json").read_text())
-    url = config["mcpServers"]["system1"]["url"]
+    url = config["mcpServers"]["ayestar"]["url"]
     url = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1]) or m[2] or "", url)
     endpoint = url.rstrip("/").removesuffix("/mcp") + "/capture"
+    if endpoint == "https://www.ayestar.com/capture":
+        return  # The hosted service supports MCP tools only.
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-    state_dir = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or config_dir) / "system1-capture"
+    state_dir = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or config_dir) / "ayestar-capture"
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = hashlib.sha256((endpoint + "\0" + str(transcript)).encode()).hexdigest()
     state_path = state_dir / (key + ".json")
@@ -175,5 +177,5 @@ if __name__ == "__main__":
     except CaptureUnavailable:
         sys.exit(0)  # The server has capture turned off. The cursor stays put.
     except (OSError, ValueError, KeyError) as error:
-        print("System1 conversation capture failed: " + str(error), file=sys.stderr)
+        print("Ayestar conversation capture failed: " + str(error), file=sys.stderr)
         sys.exit(1)

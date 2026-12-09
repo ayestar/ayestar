@@ -30,11 +30,11 @@ func (s *Embeddings) Ensure(ctx context.Context, texts map[string]string) error 
 		keys = append(keys, key)
 	}
 	var missing []string
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		rows, err := tx.Query(ctx, `
 			SELECT k FROM unnest($3::text[]) AS k
-			WHERE NOT EXISTS (SELECT 1 FROM embeddings WHERE brain_id = $1 AND model = $2 AND key = k)`,
-			brain, s.model.Key(), keys)
+			WHERE NOT EXISTS (SELECT 1 FROM embeddings WHERE network_id = $1 AND model = $2 AND key = k)`,
+			network, s.model.Key(), keys)
 		if err != nil {
 			return err
 		}
@@ -58,11 +58,11 @@ func (s *Embeddings) Ensure(ctx context.Context, texts map[string]string) error 
 		for i, vector := range vectors {
 			literals[i] = vectorLiteral(vector)
 		}
-		err = s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+		err = s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO embeddings (brain_id, model, key, embedding)
+				INSERT INTO embeddings (network_id, model, key, embedding)
 				SELECT $1, $2, k, v::vector FROM unnest($3::text[], $4::text[]) AS t(k, v)
-				ON CONFLICT DO NOTHING`, brain, s.model.Key(), batch, literals)
+				ON CONFLICT DO NOTHING`, network, s.model.Key(), batch, literals)
 			return err
 		})
 		if err != nil {
@@ -81,11 +81,11 @@ func (s *Embeddings) Similarities(ctx context.Context, query []float32, texts ma
 		keys = append(keys, key)
 	}
 	scores := make(map[string]float64, len(keys))
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		rows, err := tx.Query(ctx, `
 			SELECT key, 1 - (embedding <=> $4::vector) FROM embeddings
-			WHERE brain_id = $1 AND model = $2 AND key = ANY($3)`,
-			brain, s.model.Key(), keys, vectorLiteral(query))
+			WHERE network_id = $1 AND model = $2 AND key = ANY($3)`,
+			network, s.model.Key(), keys, vectorLiteral(query))
 		if err != nil {
 			return err
 		}

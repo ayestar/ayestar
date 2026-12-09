@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "system1": {
-    	"url": "http://100.89.133.110:8080/mcp"
+    "ayestar": {
+      "url": "https://www.ayestar.com/mcp"
     }
   }
 }

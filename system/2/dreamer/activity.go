@@ -18,12 +18,20 @@ import (
 )
 
 // send event to endpoint
-func recordEvent(endpoint string, event activity.Event) {
+func recordEvent(endpoint, token string, event activity.Event) {
 	data, err := json.Marshal(event)
+	var req *http.Request
 	if err == nil {
+		req, err = http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(data))
+	}
+	if err == nil {
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 		client := http.Client{Timeout: 3 * time.Second}
 		var resp *http.Response
-		resp, err = client.Post(endpoint, "application/json", bytes.NewReader(data))
+		resp, err = client.Do(req)
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
@@ -46,7 +54,7 @@ func shortReport(text string) string {
 	return string(runes)
 }
 
-func openCodeResult(dir, endpoint string, event *activity.Event) error {
+func openCodeResult(dir, endpoint, token string, event *activity.Event) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	dir, err := filepath.EvalSymlinks(dir)
@@ -56,7 +64,7 @@ func openCodeResult(dir, endpoint string, event *activity.Event) error {
 	api := func(out any, args ...string) error {
 		cmd := exec.CommandContext(ctx, "opencode", append([]string{"api", "--standalone"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(cmd.Environ(), "SYSTEM2_MCP_URL="+endpoint)
+		cmd.Env = append(cmd.Environ(), "SYSTEM2_MCP_URL="+endpoint, "SYSTEM2_TOKEN="+token)
 		data, err := cmd.Output()
 		if err != nil {
 			return err

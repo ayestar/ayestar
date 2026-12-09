@@ -1,4 +1,4 @@
-# System1
+# Ayestar
 
 Codex plugin with the memory skill, session-start hook, and local MCP connection.
 The MCP server must be running at `http://127.0.0.1:8080/mcp`.
@@ -6,11 +6,11 @@ The MCP server must be running at `http://127.0.0.1:8080/mcp`.
 The hook loads the bundled skill on startup, resume, clear, fork, and compaction.
 Review/trust it once in `/hooks` after installing or changing the hook.
 
-For this checkout, the plugin is registered as `system1@mem-local` in the personal
+For this checkout, the plugin is registered as `ayestar@mem-local` in the personal
 marketplace. Install or refresh it with:
 
 ```sh
-codex plugin add system1@mem-local
+codex plugin add ayestar@mem-local
 ```
 
 Plugin installs use a cached copy. Refresh the installation after changing this
@@ -27,7 +27,7 @@ loads the bundled instructions at session startup.
 Capture runs around model requests, after tool calls, before compaction, and
 when a turn stops or is interrupted. Hidden reasoning and system/developer
 instructions are excluded. Each transcript has its own cursor and lock under
-`$CODEX_HOME/system1-capture/`, so concurrent hooks upload its items in transcript
+`$CODEX_HOME/ayestar-capture/`, so concurrent hooks upload its items in transcript
 order without rereading the entire file. Child conversations use their own IDs.
 
 Capture derives episode references from recorded remember results, including
@@ -51,12 +51,12 @@ finds them with `recall`. Capture adds the original conversation behind those
 notes, so `get_conversation` can show exactly what was said.
 
 **Turn it on**
-- Set `SYSTEM1_CAPTURE=conversation` in your shell profile (Codex hooks inherit
+- Set `AYESTAR_CAPTURE=conversation` in your shell profile (Codex hooks inherit
   the environment Codex starts with).
-- `SYSTEM1_CAPTURE=full` also sends tool output (command output, file contents,
-  fetched pages). `SYSTEM1_CAPTURE=off` turns capture off.
-- `SYSTEM1_CAPTURE` overrides the plugin setting. To exclude a work repo, put
-  `export SYSTEM1_CAPTURE=off` in its `.envrc` (direnv) or start the agent
+- `AYESTAR_CAPTURE=full` also sends tool output (command output, file contents,
+  fetched pages). `AYESTAR_CAPTURE=off` turns capture off.
+- `AYESTAR_CAPTURE` overrides the plugin setting. To exclude a work repo, put
+  `export AYESTAR_CAPTURE=off` in its `.envrc` (direnv) or start the agent
   with it set.
 
 **What is sent.** Your messages and the agent's replies, the names and inputs of
@@ -73,6 +73,6 @@ formats, not every secret.
 
 **When it is off**, the capture hooks exit before opening the transcript. Nothing
 is read and nothing is sent. Capture is decided on each user's computer, so one
-System1 server serves users with and without it.
+Ayestar server serves users with and without it.
 
-**Where it goes**: the System1 server in this plugin's `.mcp.json`.
+**Where it goes**: the Ayestar server in this plugin's `.mcp.json`.

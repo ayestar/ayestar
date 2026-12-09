@@ -34,14 +34,14 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 		uploads[i].Item = compact
 		ids = append(ids, upload.ID)
 	}
-	return s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
-		if err := lock(ctx, tx, brain, "conversation:"+id); err != nil {
+	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
+		if err := lock(ctx, tx, network, "conversation:"+id); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT id, coalesce(recorded_at, ''), coalesce(turn_id, ''), item::text
-			FROM conversation_items WHERE brain_id = $1 AND conversation_id = $2 AND id = ANY($3)`,
-			brain, id, ids)
+			FROM conversation_items WHERE network_id = $1 AND conversation_id = $2 AND id = ANY($3)`,
+			network, id, ids)
 		if err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 			return err
 		}
 		var sequence int
-		if err := tx.QueryRow(ctx, `SELECT coalesce(max(sequence), 0) FROM conversation_items WHERE brain_id = $1 AND conversation_id = $2`, brain, id).Scan(&sequence); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(sequence), 0) FROM conversation_items WHERE network_id = $1 AND conversation_id = $2`, network, id).Scan(&sequence); err != nil {
 			return err
 		}
 		for _, upload := range uploads {
@@ -68,9 +68,9 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 			}
 			sequence++
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO conversation_items (brain_id, conversation_id, id, sequence, recorded_at, turn_id, item)
+				INSERT INTO conversation_items (network_id, conversation_id, id, sequence, recorded_at, turn_id, item)
 				VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7::json)`,
-				brain, id, upload.ID, sequence, upload.RecordedAt, upload.TurnID, string(upload.Item)); err != nil {
+				network, id, upload.ID, sequence, upload.RecordedAt, upload.TurnID, string(upload.Item)); err != nil {
 				return err
 			}
 			existing[upload.ID] = upload
@@ -84,9 +84,9 @@ func (s *Conversations) Contains(ctx context.Context, conversationID, itemID str
 		return false, errors.New("invalid conversation ID")
 	}
 	var found bool
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
-		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM conversation_items WHERE brain_id = $1 AND conversation_id = $2 AND id = $3)`,
-			brain, conversationID, itemID).Scan(&found)
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM conversation_items WHERE network_id = $1 AND conversation_id = $2 AND id = $3)`,
+			network, conversationID, itemID).Scan(&found)
 	})
 	return found, err
 }
@@ -96,8 +96,8 @@ func (s *Conversations) ReadContext(ctx context.Context, q conversation.Query) (
 		return conversation.Context{}, err
 	}
 	var result conversation.Context
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
-		messages, err := readTranscript(ctx, tx, brain, q.ConversationID)
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
+		messages, err := readTranscript(ctx, tx, network, q.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func (s *Conversations) ReadContext(ctx context.Context, q conversation.Query) (
 
 func (s *Conversations) Activity(ctx context.Context, ids []string) (map[string]conversation.Activity, error) {
 	result := make(map[string]conversation.Activity, len(ids))
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		for _, id := range ids {
 			if _, done := result[id]; done {
 				continue
@@ -137,7 +137,7 @@ func (s *Conversations) Activity(ctx context.Context, ids []string) (map[string]
 			if !conversation.ValidID(id) {
 				return errors.New("invalid conversation ID")
 			}
-			messages, err := readTranscript(ctx, tx, brain, id)
+			messages, err := readTranscript(ctx, tx, network, id)
 			if err != nil {
 				return err
 			}
@@ -151,11 +151,11 @@ func (s *Conversations) Activity(ctx context.Context, ids []string) (map[string]
 	return result, nil
 }
 
-func readTranscript(ctx context.Context, tx pgx.Tx, brain, id string) ([]conversation.Message, error) {
+func readTranscript(ctx context.Context, tx pgx.Tx, network, id string) ([]conversation.Message, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT id, sequence, recorded_at, coalesce(turn_id, ''), item::text
-		FROM conversation_items WHERE brain_id = $1 AND conversation_id = $2
-		ORDER BY sequence`, brain, id)
+		FROM conversation_items WHERE network_id = $1 AND conversation_id = $2
+		ORDER BY sequence`, network, id)
 	if err != nil {
 		return nil, err
 	}

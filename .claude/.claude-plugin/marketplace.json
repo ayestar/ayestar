@@ -1,9 +1,9 @@
 {
   "name": "mem-local",
-  "owner": { "name": "System1" },
+  "owner": { "name": "Ayestar" },
   "plugins": [
     {
-      "name": "system1",
+      "name": "ayestar",
       "source": "./",
       "description": "Remember meaningful experiences and bring them to mind when they can help."
     }

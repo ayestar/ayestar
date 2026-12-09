@@ -1,16 +1,16 @@
-# System1 for Claude Code
+# Ayestar for Claude Code
 
-Start System1 at `http://127.0.0.1:8080/mcp`, or set `SYSTEM1_URL` to its MCP URL
+Start Ayestar at `http://127.0.0.1:8080/mcp`, or set `AYESTAR_URL` to its MCP URL
 (for example `http://100.89.133.110:8080/mcp`). From the repo root, run:
 
 ```text
 /plugin marketplace add ~/Desktop/mem/.claude
-/plugin install system1@mem-local
+/plugin install ayestar@mem-local
 ```
 
 Or, without installing: `claude --plugin-dir ./.claude`.
 
-The plugin loads the System1 memory skill at session start. It uses the same
+The plugin loads the Ayestar memory skill at session start. It uses the same
 MCP server and memory store as the Codex plugin.
 
 When capture is on (see below), background hooks upload new transcript items and
@@ -25,14 +25,14 @@ finds them with `recall`. Capture adds the original conversation behind those
 notes, so `get_conversation` can show exactly what was said.
 
 **Turn it on**
-- In Claude Code: `/config` → System1 → **Save conversation transcripts**
+- In Claude Code: `/config` → Ayestar → **Save conversation transcripts**
   (and optionally **Include tool output**). You're also asked when you enable
   the plugin.
-- Or set `SYSTEM1_CAPTURE=conversation` in your shell profile.
-- `SYSTEM1_CAPTURE=full` also sends tool output (command output, file contents,
-  fetched pages). `SYSTEM1_CAPTURE=off` turns capture off.
-- `SYSTEM1_CAPTURE` overrides the plugin setting. To exclude a work repo, put
-  `export SYSTEM1_CAPTURE=off` in its `.envrc` (direnv) or start the agent
+- Or set `AYESTAR_CAPTURE=conversation` in your shell profile.
+- `AYESTAR_CAPTURE=full` also sends tool output (command output, file contents,
+  fetched pages). `AYESTAR_CAPTURE=off` turns capture off.
+- `AYESTAR_CAPTURE` overrides the plugin setting. To exclude a work repo, put
+  `export AYESTAR_CAPTURE=off` in its `.envrc` (direnv) or start the agent
   with it set.
 
 **What is sent.** Your messages and the agent's replies, the names and inputs of
@@ -49,6 +49,6 @@ formats, not every secret.
 
 **When it is off**, the capture hooks exit before opening the transcript. Nothing
 is read and nothing is sent. Capture is decided on each user's computer, so one
-System1 server serves users with and without it.
+Ayestar server serves users with and without it.
 
-**Where it goes**: the System1 server in this plugin's `.mcp.json`.
+**Where it goes**: the Ayestar server in this plugin's `.mcp.json`.

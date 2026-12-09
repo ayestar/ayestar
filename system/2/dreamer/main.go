@@ -45,6 +45,13 @@ func main() {
 		log.Fatal(err)
 	}
 	s.historyURL = historyURL
+	if secret := os.Getenv("SYSTEM2_SECRET"); secret != "" {
+		s.secret = []byte(secret)
+		if s.networksURL, err = url.JoinPath(s.endpoint, "..", "networks"); err != nil {
+			log.Fatal(err)
+		}
+		s.networkWikis = map[string]time.Time{}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

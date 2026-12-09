@@ -1,5 +1,6 @@
 services:
   postgres:
+    restart: unless-stopped
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: mem
@@ -15,11 +16,14 @@ services:
       retries: 30
 
   system1:
+    restart: unless-stopped
     build:
       context: system
       args:
         SERVICE: 1/mcp
     environment:
+      WORKOS_ISSUER: ${WORKOS_ISSUER:-}
+      MEM_MCP_RESOURCE: ${MEM_MCP_RESOURCE:-}
       DATABASE_URL: postgres://mem:mem@postgres:5432/mem?sslmode=disable
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
@@ -29,6 +33,7 @@ services:
         condition: service_healthy
 
   system2:
+    restart: unless-stopped
     build:
       context: system
       args:
@@ -36,11 +41,46 @@ services:
     environment:
       DATABASE_URL: postgres://mem:mem@postgres:5432/mem?sslmode=disable
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SYSTEM2_SECRET: ${SYSTEM2_SECRET:-}
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
+
+  portal:
+    restart: unless-stopped
+    build:
+      context: portal
+      dockerfile_inline: |
+        FROM node:24-alpine
+        WORKDIR /app
+        COPY package.json package-lock.json ./
+        RUN npm ci --omit=dev
+        COPY . .
+        CMD ["node", "server.js"]
+    environment:
+      SYSTEM2_MCP_URL: http://system2:8081/mcp
+      SYSTEM2_SECRET: ${SYSTEM2_SECRET:-}
+      WORKOS_API_KEY: ${WORKOS_API_KEY:-}
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-}
+      WORKOS_COOKIE_PASSWORD: ${WORKOS_COOKIE_PASSWORD:-}
+      PORTAL_URL: https://portal.ayestar.com
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      - system2
+
+  landing:
+    restart: unless-stopped
+    build:
+      context: ../ayestar/dist
+      dockerfile_inline: |
+        FROM caddy:2-alpine
+        COPY . /srv
+        CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+    ports:
+      - "127.0.0.1:8083:80"
 
 volumes:
   postgres:

@@ -6,6 +6,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@workos-inc/node": "12.3.0",
     "markdown-it": "15.0.3",
     "markdown-it-footnote": "4.0.0"
   }

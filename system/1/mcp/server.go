@@ -13,7 +13,7 @@ import (
 	episode "mem/system/1/core/tools/remember_episode"
 	transcripts "mem/system/2/core/conversation"
 	episode_store "mem/system/2/core/episode"
-	"mem/system/2/core/brain"
+	"mem/system/2/core/network"
 	"mem/system/2/core/semantic"
 	"mem/system/2/core/store"
 	getconversation "mem/system/2/core/tools/get_conversation_context"
@@ -47,10 +47,10 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		evidence = "use get_episode to check its evidence"
 	}
 	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "system1",
-		Version: "0.3.0",
+		Name:    "ayestar",
+		Version: "0.5.0",
 	}, &mcp.ServerOptions{
-		Instructions: "System1 is the user's memory across conversations and apps. " +
+		Instructions: "Ayestar is the user's memory across conversations and apps. " +
 			"When the user shares something worth keeping for later, such as a preference, plan, decision, personal circumstance, or how something turned out, or asks you to remember something, save it with remember as a short, concrete note. " +
 			"When earlier context could change your answer, such as the user referring to something from before or their history or preferences mattering, use recall first. " +
 			"Follow useful wiki links with get_wiki. If a claim needs verification, " + evidence + ". " +
@@ -152,14 +152,19 @@ func writes(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: false, DestructiveHint: &no, OpenWorldHint: &no}
 }
 
-func newHTTPHandler(backend *store.Backend, model semantic.Embedder, brainID string, test bool) http.Handler {
+func newHTTPHandler(backend *store.Backend, model semantic.Embedder, networkID string, test bool, hosted *workOS) http.Handler {
 	server := newServer(backend.Episodes, backend.Wikis, backend.EpisodeSearch, model, backend.Conversations, test)
-	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	if hosted != nil {
+		server.AddReceivingMiddleware(declareOAuth)
+		return hosted.handler(backend.Accounts, mcpHandler)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcpHandler)
 	mux.HandleFunc("POST /capture", newCaptureHandler(backend.Episodes, backend.Conversations))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux.ServeHTTP(w, r.WithContext(brain.With(r.Context(), brainID)))
+		mux.ServeHTTP(w, r.WithContext(network.With(r.Context(), networkID)))
 	})
 }

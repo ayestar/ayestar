@@ -1,4 +1,4 @@
-package brain
+package network
 
 import (
 	"context"
@@ -6,13 +6,13 @@ import (
 	"regexp"
 )
 
-var ErrMissing = errors.New("request has no brain")
+var ErrMissing = errors.New("request has no network")
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 func Validate(id string) error {
 	if !validID.MatchString(id) {
-		return errors.New("brain ID must be 1-128 letters, digits, dots, hyphens, or underscores")
+		return errors.New("network ID must be 1-128 letters, digits, dots, hyphens, or underscores")
 	}
 	return nil
 }

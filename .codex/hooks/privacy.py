@@ -53,11 +53,11 @@ def _truthy(value):
 def capture_level(env=None):
     """Return off, conversation, or full. Anything unrecognized is off.
 
-    SYSTEM1_CAPTURE wins, so a shell profile, CI job, or a project's .envrc can
+    AYESTAR_CAPTURE wins, so a shell profile, CI job, or a project's .envrc can
     turn capture on or off. Otherwise Claude Code's plugin settings apply.
     """
     env = os.environ if env is None else env
-    value = (env.get("SYSTEM1_CAPTURE") or "").strip().lower()
+    value = (env.get("AYESTAR_CAPTURE") or "").strip().lower()
     if value:
         if value == FULL:
             return FULL

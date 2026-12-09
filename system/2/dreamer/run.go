@@ -27,9 +27,10 @@ func (s *supervisor) runOnce(ctx context.Context, wake trigger) error {
 		At: start, RunID: rand.Text(), Dreamer: wake.Dreamer, Reason: wake.Reason,
 		Pending: wake.Pending, Harness: s.harness, Model: s.model, Status: "started",
 	}
-	recordEvent(s.historyURL, run)
+	token := s.token(wake.Network)
+	recordEvent(s.historyURL, token, run)
 
-	err := runDreamer(ctx, s.harness, s.model, s.endpoint, &run)
+	err := runDreamer(ctx, s.harness, s.model, s.endpoint, token, &run)
 	run.At = time.Now().UTC()
 	run.StartedAt = &start
 	run.Status = "completed"
@@ -42,12 +43,12 @@ func (s *supervisor) runOnce(ctx context.Context, wake trigger) error {
 	if ctx.Err() != nil {
 		run.Status = "canceled"
 	}
-	recordEvent(s.historyURL, run)
+	recordEvent(s.historyURL, token, run)
 	return err
 }
 
 // run a dreamer
-func runDreamer(ctx context.Context, harness, model, endpoint string, event *activity.Event) error {
+func runDreamer(ctx context.Context, harness, model, endpoint, token string, event *activity.Event) error {
 	var assignment string
 	switch event.Dreamer {
 
@@ -73,7 +74,7 @@ func runDreamer(ctx context.Context, harness, model, endpoint string, event *act
 		args = []string{"run", "--standalone", "--agent", "dreamer"}
 	case "claude":
 		config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-			"system2": map[string]string{"type": "http", "url": endpoint},
+			"system2": map[string]any{"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer " + token}},
 		}})
 		if err != nil {
 			return err
@@ -88,7 +89,7 @@ func runDreamer(ctx context.Context, harness, model, endpoint string, event *act
 
 	cmd := exec.CommandContext(ctx, harness, append(args, "--", assignment)...)
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "SYSTEM2_MCP_URL="+endpoint)
+	cmd.Env = append(cmd.Environ(), "SYSTEM2_MCP_URL="+endpoint, "SYSTEM2_TOKEN="+token)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
@@ -102,7 +103,7 @@ func runDreamer(ctx context.Context, harness, model, endpoint string, event *act
 
 	switch harness {
 	case "opencode":
-		if err := openCodeResult(dir, endpoint, event); err != nil {
+		if err := openCodeResult(dir, endpoint, token, event); err != nil {
 			log.Printf("read OpenCode run metadata: %v", err)
 		}
 	case "claude":

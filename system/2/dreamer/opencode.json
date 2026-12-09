@@ -4,6 +4,9 @@
       "system2": {
         "type": "remote",
         "url": "{env:SYSTEM2_MCP_URL}",
+        "headers": {
+          "Authorization": "Bearer {env:SYSTEM2_TOKEN}"
+        },
         "oauth": false,
         "codemode": false
       }

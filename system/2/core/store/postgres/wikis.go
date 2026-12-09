@@ -24,16 +24,16 @@ func (db *DB) Wikis(model semantic.Embedder) *Wikis {
 
 func (s *Wikis) pages(ctx context.Context) (wiki.Pages, error) {
 	var pages wiki.Pages
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		var err error
-		pages, err = loadWikis(ctx, tx, brain)
+		pages, err = loadWikis(ctx, tx, network)
 		return err
 	})
 	return pages, err
 }
 
-func loadWikis(ctx context.Context, tx pgx.Tx, brain string) (wiki.Pages, error) {
-	rows, err := tx.Query(ctx, `SELECT id, content, created_at, updated_at FROM wikis WHERE brain_id = $1`, brain)
+func loadWikis(ctx context.Context, tx pgx.Tx, network string) (wiki.Pages, error) {
+	rows, err := tx.Query(ctx, `SELECT id, content, created_at, updated_at FROM wikis WHERE network_id = $1`, network)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +63,11 @@ func (s *Wikis) Get(ctx context.Context, ids []string) (wiki.GetResult, error) {
 
 func (s *Wikis) Save(ctx context.Context, change wiki.Change) (wiki.SaveResult, error) {
 	var result wiki.SaveResult
-	err := s.db.inBrain(ctx, func(tx pgx.Tx, brain string) error {
-		if err := lock(ctx, tx, brain, "wikis"); err != nil {
+	err := s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
+		if err := lock(ctx, tx, network, "wikis"); err != nil {
 			return err
 		}
-		pages, err := loadWikis(ctx, tx, brain)
+		pages, err := loadWikis(ctx, tx, network)
 		if err != nil {
 			return err
 		}
@@ -85,9 +85,9 @@ func (s *Wikis) Save(ctx context.Context, change wiki.Change) (wiki.SaveResult, 
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO wikis (brain_id, id, content, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (brain_id, id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
-			brain, page.ID, page.Content, createdAt, updatedAt)
+			INSERT INTO wikis (network_id, id, content, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (network_id, id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
+			network, page.ID, page.Content, createdAt, updatedAt)
 		return err
 	})
 	if err != nil {

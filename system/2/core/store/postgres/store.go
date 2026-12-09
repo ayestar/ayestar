@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"mem/system/2/core/brain"
+	"mem/system/2/core/network"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,29 +31,29 @@ func Open(ctx context.Context, url string) (*DB, error) {
 
 func (db *DB) Close() { db.pool.Close() }
 
-func (db *DB) EnsureBrain(ctx context.Context, id string) error {
-	if err := brain.Validate(id); err != nil {
+func (db *DB) EnsureNetwork(ctx context.Context, id string) error {
+	if err := network.Validate(id); err != nil {
 		return err
 	}
-	_, err := db.pool.Exec(ctx, `INSERT INTO brains (id) VALUES ($1) ON CONFLICT DO NOTHING`, id)
+	_, err := db.pool.Exec(ctx, `INSERT INTO networks (id) VALUES ($1) ON CONFLICT DO NOTHING`, id)
 	return err
 }
 
-func (db *DB) DeleteBrain(ctx context.Context, id string) error {
-	_, err := db.pool.Exec(ctx, `DELETE FROM brains WHERE id = $1`, id)
+func (db *DB) DeleteNetwork(ctx context.Context, id string) error {
+	_, err := db.pool.Exec(ctx, `DELETE FROM networks WHERE id = $1`, id)
 	return err
 }
 
-func (db *DB) inBrain(ctx context.Context, fn func(tx pgx.Tx, brain string) error) error {
-	id, err := brain.From(ctx)
+func (db *DB) inNetwork(ctx context.Context, fn func(tx pgx.Tx, network string) error) error {
+	id, err := network.From(ctx)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error { return fn(tx, id) })
 }
 
-func lock(ctx context.Context, tx pgx.Tx, brain, name string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, brain+"/"+name)
+func lock(ctx context.Context, tx pgx.Tx, network, name string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, network+"/"+name)
 	return err
 }
 

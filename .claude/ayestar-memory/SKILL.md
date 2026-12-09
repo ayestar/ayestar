@@ -1,9 +1,9 @@
 ---
-name: system1-memory
+name: ayestar-memory
 description: Remember meaningful experiences and bring them to mind when they can help.
 ---
 
-# System1 memory
+# Ayestar memory
 
 Memory is setup and managed behind your back, without you needing to worry about it.  
 This system gives you the tools you need to interact with the memory system.
@@ -25,7 +25,7 @@ When you need to check a detail, `get_episode` shows what was remembered and
 
 ## Capture meaningful experiences
 
-Use `remember` on the `system1` MCP server as meaningful experiences and context
+Use `remember` on the `ayestar` MCP server as meaningful experiences and context
 emerge. Capture what would matter later to you, other agents, or humans: observations, preferences, concerns,
 personal circumstances, relationships, developing plans, decisions, and outcomes.
 Do not wait for an explicit request to remember. This should be second nature.
