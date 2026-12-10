@@ -26,6 +26,10 @@ const stateCookie = "ayestar_login_state";
 const assets = new Map([
   ["/assets/portal.css", ["text/css; charset=utf-8", readFileSync(new URL("./assets/portal.css", import.meta.url))]],
   ["/assets/portal.js", ["text/javascript; charset=utf-8", readFileSync(new URL("./assets/portal.js", import.meta.url))]],
+  ["/assets/theme.js", ["text/javascript; charset=utf-8", readFileSync(new URL("./assets/theme.js", import.meta.url))]],
+  ["/assets/favicon.svg", ["image/svg+xml", readFileSync(new URL("./assets/favicon.svg", import.meta.url))]],
+  ...["instrument-serif", "instrument-serif-italic", "inter", "jetbrains-mono"].map(name =>
+    ["/assets/fonts/" + name + ".woff2", ["font/woff2", readFileSync(new URL("./assets/fonts/" + name + ".woff2", import.meta.url))]]),
 ]);
 
 function cookies(request) {
@@ -171,7 +175,7 @@ const server = createServer(async (request, response) => {
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   };
   const citation = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)\/episodes\/([A-Za-z0-9_-]+)$/.exec(pathname);
   if (citation) {
@@ -204,7 +208,7 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, headers).end(renderActivity(events));
     } catch (error) {
       console.error("Activity request failed:", error.message);
-      response.writeHead(503, headers).end(renderActivity([], "Could not load Dreamer activity from System2."));
+      response.writeHead(503, headers).end(renderActivity([], "Activity couldn’t load. Try reloading the page."));
     }
     return;
   }
@@ -221,7 +225,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(missing ? 404 : 200, headers).end(html);
   } catch (error) {
     console.error("Portal request failed:", error.message);
-    response.writeHead(503, headers).end(renderPage([], undefined, false, "Start System2 and reload this page."));
+    response.writeHead(503, headers).end(renderPage([], undefined, false, "Try reloading the page. If it keeps happening, we’re probably already on it."));
   }
 });
 

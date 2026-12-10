@@ -9,6 +9,22 @@ for (const time of document.querySelectorAll("time[datetime]")) {
   time.textContent = viewerTime(time.dateTime);
 }
 
+// Theme toggle: switches between light and dark and remembers the choice.
+// (theme.js applies it before the page paints.)
+const themeToggle = document.querySelector("#theme-toggle");
+if (themeToggle) {
+  const root = document.documentElement;
+  const label = () => themeToggle.setAttribute("aria-label",
+    root.dataset.theme === "light" ? "Switch to dark theme" : "Switch to light theme");
+  label();
+  themeToggle.addEventListener("click", () => {
+    root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch {}
+    label();
+  });
+  new MutationObserver(label).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+}
+
 const episodeDialog = document.querySelector("#episode-dialog");
 const filter = document.querySelector("#wiki-filter");
 
@@ -50,8 +66,11 @@ const episodeMetadata = document.querySelector("#episode-metadata");
 let episodeRequest;
 let episodeLink;
 
+const episodeWhen = document.querySelector("#episode-when");
+
 function showEpisode(episode) {
   episodeContent.textContent = episode.content;
+  if (episodeWhen) episodeWhen.textContent = viewerTime(episode.recorded_at) || "";
   const fields = [
     ["Recorded at", viewerTime(episode.recorded_at)],
     ["Episode ID", episode.id],
@@ -86,7 +105,8 @@ if (typeof episodeDialog?.showModal === "function") {
     event.preventDefault();
     episodeRequest?.abort();
     episodeLink = link;
-    episodeContent.textContent = "Loading episode…";
+    episodeContent.textContent = "Loading source…";
+    if (episodeWhen) episodeWhen.textContent = "";
     episodeMetadata.hidden = true;
     episodeMetadata.replaceChildren();
     episodeDialog.showModal();
@@ -98,14 +118,14 @@ if (typeof episodeDialog?.showModal === "function") {
         signal: request.signal,
       });
       if (response.status === 404) {
-        if (!request.signal.aborted) episodeContent.textContent = "Episode unavailable.";
+        if (!request.signal.aborted) episodeContent.textContent = "This source is no longer available.";
         return;
       }
       if (!response.ok) throw new Error("Episode request failed");
       const episode = await response.json();
       if (!request.signal.aborted) showEpisode(episode);
     } catch {
-      if (!request.signal.aborted) episodeContent.textContent = "Could not load the episode. Close this window and try again.";
+      if (!request.signal.aborted) episodeContent.textContent = "The source couldn’t load. Close this and try again.";
     }
   });
 }
