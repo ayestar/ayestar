@@ -304,8 +304,7 @@ main:focus { outline: none; }
 
 /* Activity */
 .activity { max-width: 48rem; margin: 0 auto; }
-.activity > h1 { margin: 0 0 12px; font: 400 clamp(40px, 5vw, 56px)/1.05 var(--serif); letter-spacing: -.01em; }
-.activity > .lede { margin: 0 0 40px; color: var(--muted); }
+.activity > h1 { margin: 0 0 32px; font: 400 clamp(40px, 5vw, 56px)/1.05 var(--serif); letter-spacing: -.01em; }
 .events { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .events > li { padding: 20px 0; border-bottom: 1px solid var(--line); }
 .event-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }

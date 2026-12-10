@@ -227,6 +227,6 @@ export function renderActivity(events, problem) {
     title: "Activity · A*",
     activityCurrent: ' aria-current="page"',
     layoutClass: " single",
-    article: '<section class="activity"><h1>Activity</h1><p class="lede">What A* has been doing in the background: filing new memories and keeping your wiki up to date.</p>' + body + "</section>",
+    article: '<section class="activity"><h1>Activity</h1>' + body + "</section>",
   });
 }
