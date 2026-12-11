@@ -29,7 +29,7 @@ async function login() {
   const { body: workos } = await request(issuer + "/.well-known/oauth-authorization-server");
   if (!workos.device_authorization_endpoint) throw new Error(issuer + " does not support device login.");
 
-  const start = await request(workos.device_authorization_endpoint, { client_id, scope: "openid offline_access" });
+  const start = await request(workos.device_authorization_endpoint, { client_id, scope: "openid email offline_access" });
   if (!start.ok) throw new Error("Could not start the login: " + (start.body.error || "unknown error"));
   const { device_code, user_code, verification_uri, verification_uri_complete, expires_in } = start.body;
   console.log("To log in, open: " + (verification_uri_complete || verification_uri));
@@ -51,7 +51,9 @@ async function login() {
         refresh_token: body.refresh_token,
         expires_at: Math.floor(Date.now() / 1000) + body.expires_in,
       });
-      console.log("Logged in. Claude Code and Codex now save your conversations to Ayestar.");
+      // Only shown, never trusted, so the ID token isn't verified. It came straight from WorkOS.
+      const { email } = JSON.parse(Buffer.from(body.id_token.split(".")[1], "base64url"));
+      console.log("Logged in as " + email + ". Claude Code and Codex now save your conversations to Ayestar.");
       return;
     }
     if (body.error === "slow_down") interval += 5;
