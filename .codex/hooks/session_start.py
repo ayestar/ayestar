@@ -6,9 +6,14 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auth  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def memory_context():
-    skill = Path(__file__).resolve().parents[1] / "skills/ayestar-memory/SKILL.md"
+    skill = ROOT / "skills/ayestar-memory/SKILL.md"
     text = skill.read_text(encoding="utf-8")
     # Frontmatter is for skill discovery; the hook supplies the instructions.
     body = re.sub(r"\A---\r?\n.*?\r?\n---(?:\r?\n|\Z)", "", text, count=1, flags=re.S).strip()
@@ -20,15 +25,19 @@ def memory_context():
 def main():
     try:
         context = memory_context()
-    except (OSError, ValueError) as error:
+        expired = auth.expired(auth.server(ROOT))
+    except (OSError, ValueError, KeyError) as error:
         print("Ayestar memory hook: " + str(error), file=sys.stderr)
         return 1
-    print(json.dumps({
+    output = {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": context,
         }
-    }))
+    }
+    if expired:
+        output["systemMessage"] = "Ayestar capture is paused because your login expired. Run: npx ayestar login"
+    print(json.dumps(output))
     return 0
 
 

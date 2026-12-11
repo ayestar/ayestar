@@ -2,13 +2,13 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auth  # noqa: E402
 import privacy  # noqa: E402
 
 
@@ -24,15 +24,24 @@ class CaptureUnavailable(Exception):
     """The server does not accept transcripts. Nothing was stored."""
 
 
-def send(endpoint, payload):
-    request = Request(endpoint, json.dumps(payload).encode(),
-                      headers={"Content-Type": "application/json"}, method="POST")
+class NotLoggedIn(Exception):
+    """The server requires a login. Nothing was stored."""
+
+
+def send(endpoint, payload, token):
+    # Cloudflare refuses urllib's default User-Agent (error 1010).
+    headers = {"Content-Type": "application/json", "User-Agent": "ayestar-capture"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = Request(endpoint, json.dumps(payload).encode(), headers=headers, method="POST")
     try:
         with urlopen(request, timeout=3) as response:
             response.read()
     except HTTPError as error:
         if error.code in (404, 405):
             raise CaptureUnavailable() from error
+        if error.code == 401:
+            raise NotLoggedIn() from error
         raise
 
 
@@ -93,7 +102,7 @@ def tail_digest(source, offset):
     return hashlib.sha256(source.read(size)).hexdigest()
 
 
-def capture(hook, level=privacy.CONVERSATION):
+def capture(hook, base, level=privacy.CONVERSATION):
     path = hook.get("agent_transcript_path") or hook.get("transcript_path")
     if not path or not Path(path).expanduser().is_file():
         return
@@ -102,12 +111,8 @@ def capture(hook, level=privacy.CONVERSATION):
     if transcript.parent.name == "subagents":
         conversation_id += "-" + transcript.stem
 
-    config = json.loads((ROOT / ".mcp.json").read_text())
-    url = config["mcpServers"]["ayestar"]["url"]
-    url = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1]) or m[2] or "", url)
-    endpoint = url.rstrip("/").removesuffix("/mcp") + "/capture"
-    if endpoint == "https://www.ayestar.com/capture":
-        return  # The hosted service supports MCP tools only.
+    endpoint = base + "/capture"
+    token = auth.access_token(base)  # None for a server without login.
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     state_dir = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or config_dir) / "ayestar-capture"
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -131,10 +136,10 @@ def capture(hook, level=privacy.CONVERSATION):
                 if end == offset:
                     return
                 if messages:
-                    send(endpoint, {"conversation_id": conversation_id, "messages": messages})
+                    send(endpoint, {"conversation_id": conversation_id, "messages": messages}, token)
                     messages.clear()
                 for link in links:
-                    send(endpoint, {"conversation_id": conversation_id, "messages": [], **link})
+                    send(endpoint, {"conversation_id": conversation_id, "messages": [], **link}, token)
                 links.clear()
                 state["guard"] = tail_digest(source, end)
                 state["offset"] = offset = end
@@ -169,13 +174,17 @@ def capture(hook, level=privacy.CONVERSATION):
 
 if __name__ == "__main__":
     hook = sys.stdin.read()
-    level = privacy.capture_level()
-    if level == privacy.OFF:
-        sys.exit(0)  # Not opted in: the transcript is never opened.
     try:
-        capture(json.loads(hook), level)
+        base = auth.server(ROOT)
+        level = privacy.capture_level(logged_in=auth.logged_in(base))
+        if level == privacy.OFF:
+            sys.exit(0)  # Not opted in: the transcript is never opened.
+        capture(json.loads(hook), base, level)
     except CaptureUnavailable:
         sys.exit(0)  # The server has capture turned off. The cursor stays put.
+    except NotLoggedIn:
+        print("Ayestar capture needs a login. Run: npx ayestar login", file=sys.stderr)
+        sys.exit(1)  # The cursor stays put, so nothing is lost.
     except (OSError, ValueError, KeyError) as error:
         print("Ayestar conversation capture failed: " + str(error), file=sys.stderr)
         sys.exit(1)

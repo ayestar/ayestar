@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auth  # noqa: E402
 import privacy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,27 +44,34 @@ class CaptureUnavailable(Exception):
     """The server does not accept transcripts. Nothing was stored."""
 
 
-def send(endpoint, payload):
-    request = Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+class NotLoggedIn(Exception):
+    """The server requires a login. Nothing was stored."""
+
+
+def send(endpoint, payload, token):
+    # Cloudflare refuses urllib's default User-Agent (error 1010).
+    headers = {"Content-Type": "application/json", "User-Agent": "ayestar-capture"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = Request(endpoint, data=json.dumps(payload).encode(), headers=headers, method="POST")
     try:
         with urlopen(request, timeout=3) as response:
             response.read()
     except HTTPError as error:
         if error.code in (404, 405):
             raise CaptureUnavailable() from error
+        if error.code == 401:
+            raise NotLoggedIn() from error
         raise
 
 
-def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
+def capture(hook, base, state_dir=None, level=privacy.CONVERSATION):
     transcript = hook.get("agent_transcript_path") or hook.get("transcript_path")
     if not transcript or not Path(transcript).is_file():
         return
     transcript = Path(transcript).resolve()
-    if endpoint is None:
-        config = json.loads((ROOT / ".mcp.json").read_text())
-        endpoint = config["mcpServers"]["ayestar"]["url"].removesuffix("/mcp") + "/capture"
-    if endpoint == "https://www.ayestar.com/capture":
-        return  # The hosted service supports MCP tools only.
+    endpoint = base + "/capture"
+    token = auth.access_token(base)  # None for a server without login.
     # State is only a cursor. The server owns the saved conversation.
     state_dir = Path(state_dir or Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "ayestar-capture")
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -96,10 +104,10 @@ def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
 
             def flush():
                 if messages:
-                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": messages})
+                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": messages}, token)
                     messages.clear()
                 for link in links:
-                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": [], **link})
+                    send(endpoint, {"conversation_id": state["conversation_id"], "messages": [], **link}, token)
                 links.clear()
                 end = source.tell()
                 source.seek(max(0, end - 128))
@@ -159,13 +167,17 @@ def capture(hook, state_dir=None, endpoint=None, level=privacy.CONVERSATION):
 
 if __name__ == "__main__":
     hook = sys.stdin.read()
-    level = privacy.capture_level()
-    if level == privacy.OFF:
-        sys.exit(0)  # Not opted in: the transcript is never opened.
     try:
-        capture(json.loads(hook), level=level)
+        base = auth.server(ROOT)
+        level = privacy.capture_level(logged_in=auth.logged_in(base))
+        if level == privacy.OFF:
+            sys.exit(0)  # Not opted in: the transcript is never opened.
+        capture(json.loads(hook), base, level=level)
     except CaptureUnavailable:
         sys.exit(0)  # The server has capture turned off. The cursor stays put.
+    except NotLoggedIn:
+        print("Ayestar capture needs a login. Run: npx ayestar login", file=sys.stderr)
+        sys.exit(1)  # The cursor stays put, so nothing is lost.
     except Exception as error:
         # Report the failure without blocking the user's work. The cursor retries later.
         print("Ayestar conversation capture failed: " + str(error), file=sys.stderr)

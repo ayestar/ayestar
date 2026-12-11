@@ -157,13 +157,14 @@ func newHTTPHandler(backend *store.Backend, model semantic.Embedder, networkID s
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	capture := newCaptureHandler(backend.Episodes, backend.Conversations)
 	if hosted != nil {
 		server.AddReceivingMiddleware(declareOAuth)
-		return hosted.handler(backend.Accounts, mcpHandler)
+		return hosted.handler(backend.Accounts, mcpHandler, capture)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcpHandler)
-	mux.HandleFunc("POST /capture", newCaptureHandler(backend.Episodes, backend.Conversations))
+	mux.Handle("POST /capture", capture)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mux.ServeHTTP(w, r.WithContext(network.With(r.Context(), networkID)))
 	})

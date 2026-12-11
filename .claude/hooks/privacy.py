@@ -50,11 +50,12 @@ def _truthy(value):
     return (value or "").strip().lower() in TRUE
 
 
-def capture_level(env=None):
+def capture_level(env=None, logged_in=False):
     """Return off, conversation, or full. Anything unrecognized is off.
 
     AYESTAR_CAPTURE wins, so a shell profile, CI job, or a project's .envrc can
-    turn capture on or off. Otherwise Claude Code's plugin settings apply.
+    turn capture on or off. Otherwise capture is on when `npx ayestar login`
+    has signed in to this server, or when Claude Code's plugin setting is on.
     """
     env = os.environ if env is None else env
     value = (env.get("AYESTAR_CAPTURE") or "").strip().lower()
@@ -64,7 +65,7 @@ def capture_level(env=None):
         if value == CONVERSATION or value in TRUE:
             return CONVERSATION
         return OFF
-    if _truthy(env.get("CLAUDE_PLUGIN_OPTION_CAPTURE")):
+    if logged_in or _truthy(env.get("CLAUDE_PLUGIN_OPTION_CAPTURE")):
         return FULL if _truthy(env.get("CLAUDE_PLUGIN_OPTION_CAPTURE_TOOL_OUTPUT")) else CONVERSATION
     return OFF
 

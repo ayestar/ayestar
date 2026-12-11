@@ -1,0 +1,15 @@
+{
+  "name": "ayestar",
+  "version": "0.1.0",
+  "description": "Log this computer in to Ayestar so Claude Code and Codex save your conversations.",
+  "type": "module",
+  "bin": {
+    "ayestar": "ayestar.js"
+  },
+  "files": [
+    "ayestar.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}
