@@ -50,9 +50,18 @@ Memory works without capture: the agent saves short notes with `remember` and
 finds them with `recall`. Capture adds the original conversation behind those
 notes, so `get_conversation` can show exactly what was said.
 
-**Turn it on**
-- Set `AYESTAR_CAPTURE=conversation` in your shell profile (Codex hooks inherit
-  the environment Codex starts with).
+**Turn it on** by logging in once, in a terminal:
+
+```sh
+npx ayestar login    # turns capture on
+npx ayestar logout   # turns it off and revokes the login
+```
+
+The login is saved in `~/.config/ayestar/credentials.json` and shared with the
+Claude Code plugin. If it expires, Codex says so after your first message.
+
+- A self-hosted server without login can use `AYESTAR_CAPTURE=conversation`
+  in your shell profile (Codex hooks inherit the environment Codex starts with).
 - `AYESTAR_CAPTURE=full` also sends tool output (command output, file contents,
   fetched pages). `AYESTAR_CAPTURE=off` turns capture off.
 - `AYESTAR_CAPTURE` overrides the plugin setting. To exclude a work repo, put

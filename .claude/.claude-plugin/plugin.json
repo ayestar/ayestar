@@ -1,6 +1,6 @@
 {
   "name": "ayestar",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Remember meaningful experiences and bring them to mind when they can help. Optional, off-by-default transcript capture sends redacted conversation text to your Ayestar server.",
   "skills": "./ayestar-memory/",
   "userConfig": {

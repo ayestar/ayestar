@@ -1,7 +1,7 @@
 {
   "name": "ayestar",
-  "version": "0.5.1",
-  "description": "Capture meaningful experiences as episodic memories. Optional, off-by-default transcript capture (AYESTAR_CAPTURE) sends redacted conversation text to your Ayestar server.",
+  "version": "0.5.2",
+  "description": "Capture meaningful experiences as episodic memories. Optional, off-by-default transcript capture (npx ayestar login) sends redacted conversation text to your Ayestar server.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "hooks": "./hooks/hooks.json",

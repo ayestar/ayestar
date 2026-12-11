@@ -139,7 +139,10 @@ def capture(hook, base, level=privacy.CONVERSATION):
                     send(endpoint, {"conversation_id": conversation_id, "messages": messages}, token)
                     messages.clear()
                 for link in links:
-                    send(endpoint, {"conversation_id": conversation_id, "messages": [], **link}, token)
+                    try:
+                        send(endpoint, {"conversation_id": conversation_id, "messages": [], **link}, token)
+                    except HTTPError:
+                        pass  # The server refused this link, e.g. the note is in another account. Retrying can't fix it.
                 links.clear()
                 state["guard"] = tail_digest(source, end)
                 state["offset"] = offset = end
