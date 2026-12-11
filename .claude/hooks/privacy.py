@@ -1,7 +1,7 @@
 """Capture consent and on-device redaction, shared by the Claude Code and Codex hooks.
 
 The two plugin directories ship separately, so each carries an identical copy of
-this file. Keep them identical; a test compares them.
+this file. Keep them identical.
 
 Nothing here talks to the network. The hooks call `capture_level()` before they
 open a transcript, and `redact()` on every item before it is uploaded.
