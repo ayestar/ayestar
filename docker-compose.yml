@@ -72,16 +72,5 @@ services:
     depends_on:
       - system2
 
-  landing:
-    restart: unless-stopped
-    build:
-      context: ../ayestar/dist
-      dockerfile_inline: |
-        FROM caddy:2-alpine
-        COPY . /srv
-        CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
-    ports:
-      - "127.0.0.1:8083:80"
-
 volumes:
   postgres:

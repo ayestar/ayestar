@@ -1,6 +1,7 @@
 {
   "name": "ayestar",
   "version": "0.5.2",
+  "license": "Apache-2.0",
   "description": "Capture meaningful experiences as episodic memories. Optional, off-by-default transcript capture (npx ayestar login) sends redacted conversation text to your Ayestar server.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
