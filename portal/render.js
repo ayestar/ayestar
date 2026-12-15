@@ -163,8 +163,7 @@ function firstRun() {
     <h1>Your first memory will appear here.</h1>
     <p>Connect A* to the apps you use. As you work, it saves what matters and writes pages about you and your projects here.</p>
     <div class="term"><p class="term-head">get started</p><div class="term-body">
-      <p><span class="accent">$ </span>[INSTALL COMMAND]</p>
-      <p><span class="accent">$ </span>ayestar login</p>
+      <p><span class="accent">$ </span>npx ayestar login</p>
     </div></div>
     <p><a href="https://www.ayestar.com/#get-started">Setup for Claude Code, Codex, Claude and ChatGPT</a></p>
   </div>`;
