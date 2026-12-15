@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -97,6 +98,31 @@ func (s *Wikis) Save(ctx context.Context, change wiki.Change) (wiki.SaveResult, 
 		s.WarmSearch(ctx)
 	}
 	return result, nil
+}
+
+func (s *Wikis) Delete(ctx context.Context, id, expectedFingerprint string) error {
+	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
+		if err := lock(ctx, tx, network, "wikis"); err != nil {
+			return err
+		}
+		var content string
+		err := tx.QueryRow(ctx, `SELECT content FROM wikis WHERE network_id = $1 AND id = $2 FOR UPDATE`, network, id).Scan(&content)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return wiki.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		page, err := wiki.Parse(id, content)
+		if err != nil {
+			return err
+		}
+		if page.Fingerprint != expectedFingerprint {
+			return wiki.ErrConflict
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM wikis WHERE network_id = $1 AND id = $2`, network, id)
+		return err
+	})
 }
 
 func (s *Wikis) Search(ctx context.Context, query wiki.SearchQuery) (wiki.SearchResult, error) {

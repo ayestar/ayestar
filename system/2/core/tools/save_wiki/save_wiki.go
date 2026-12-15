@@ -16,8 +16,9 @@ A # title, a lead, and a final ## References section are required. Content secti
 The save is atomic for one page and leaves unchanged content alone. Saving does not claim episodes or mark them processed.`
 
 type Input struct {
-	ID      string `json:"id" jsonschema:"Existing wiki ID to revise, or a clear descriptive ID for a new page."`
-	Content string `json:"content" jsonschema:"Complete Markdown: # title, required lead, optional content sections, and required ## References with definitions for inline episode footnotes. Copy each episode's returned citation into its definition. Follow the supplied Wiki authoring guide. Omit storage frontmatter and backlinks."`
+	ExpectedFingerprint string `json:"expected_fingerprint,omitempty" jsonschema:"Optional sha256:hex digest of the original Markdown for conditional edits. Omit for ordinary saves."`
+	ID                  string `json:"id" jsonschema:"Existing wiki ID to revise, or a clear descriptive ID for a new page."`
+	Content             string `json:"content" jsonschema:"Complete Markdown: # title, required lead, optional content sections, and required ## References with definitions for inline episode footnotes. Copy each episode's returned citation into its definition. Follow the supplied Wiki authoring guide. Omit storage frontmatter and backlinks."`
 }
 type Output struct {
 	CurrentTime     time.Time `json:"current_time"`
@@ -46,15 +47,15 @@ func (t Tool) Execute(ctx context.Context, input Input) (Output, error) {
 	if len(page.EpisodeIDs) == 0 {
 		return Output{}, errors.New("wiki must cite at least one supporting episode inline")
 	}
-	// Versions stay in backend code. This guards changes during preparation
-	// of this save; it cannot identify an older draft held by another agent.
-	snapshot, err := t.Wikis.Get(ctx, []string{input.ID})
-	if err != nil {
-		return Output{}, err
-	}
-	expected := ""
-	if len(snapshot.Wikis) > 0 {
-		expected = snapshot.Wikis[0].Fingerprint
+	expected := input.ExpectedFingerprint
+	if expected == "" {
+		snapshot, err := t.Wikis.Get(ctx, []string{input.ID})
+		if err != nil {
+			return Output{}, err
+		}
+		if len(snapshot.Wikis) > 0 {
+			expected = snapshot.Wikis[0].Fingerprint
+		}
 	}
 	evidence, err := t.Episodes.Read(ctx, episode.Query{IDs: page.EpisodeIDs})
 	if err != nil {

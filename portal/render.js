@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import MarkdownIt from "markdown-it";
 import footnote from "markdown-it-footnote";
+import { pageSize } from "./episodes.js";
 
 // Asset URLs carry a fingerprint of the file's contents (?v=…), so a changed file
 // gets a new URL and no cache (browser or Cloudflare) can serve a stale copy.
@@ -82,6 +83,55 @@ markdown.renderer.rules.footnote_ref = (tokens, index, options, env, renderer) =
 
 markdown.renderer.rules.footnote_anchor = () => "";
 
+function inlineText(token) {
+  return token.children.map(child => child.type.endsWith("break") ? " " : child.content).join("").trim();
+}
+
+// System2 ranks pages and returns the matching sections in document order.
+// Use the best section for the sidebar link, keeping the full page on the server.
+export function wikiSearchHit({ wiki, sections }, query) {
+  const score = section => {
+    const meaning = section.semantic_similarity || 0;
+    const words = section.keyword_score || 0;
+    return meaning + words / (words + 4);
+  };
+  const exact = [wiki.title, wiki.id].some(value => value.toLowerCase() === query.toLowerCase());
+  const best = exact ? sections.find(section => section.label === "(Top)") || sections[0]
+    : sections.reduce((a, b) => score(a) >= score(b) ? a : b);
+  const label = best.label === "(Top)" ? "" : best.label;
+  const tokens = markdown.parse(wiki.content, { wikiID: wiki.id, episodeLinks: new Map() });
+  const parts = [];
+  let reading = !label;
+  let anchor = "";
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === "footnote_block_open") break;
+    if (token.type === "heading_open" && token.tag === "h1") {
+      i++;
+      continue;
+    }
+    if (token.type === "heading_open" && token.tag === "h2") {
+      if (reading) break;
+      const heading = inlineText(tokens[++i]);
+      if (heading.toLowerCase() === label.toLowerCase()) {
+        reading = true;
+        anchor = "#" + sectionAnchor(heading);
+      }
+      continue;
+    }
+    if (!reading) continue;
+    if (token.type === "inline") parts.push(inlineText(token));
+    if (token.type === "fence" || token.type === "code_block") parts.push(token.content);
+  }
+  const text = parts.join(" ").replace(/\s+/g, " ").trim();
+  const lower = text.toLowerCase();
+  const terms = [query, ...(best.matched_keywords || [])];
+  const term = terms.find(value => lower.includes(value.toLowerCase()));
+  const start = term ? Math.max(0, lower.indexOf(term.toLowerCase()) - 32) : 0;
+  const excerpt = (start ? "…" : "") + text.slice(start, start + 110) + (text.length > start + 110 ? "…" : "");
+  return { id: wiki.id, title: wiki.title, href: wikiURL(wiki.id) + anchor, label, excerpt };
+}
+
 function readWiki(wiki) {
   const env = { wikiID: wiki.id, episodeLinks: new Map() };
   const tokens = markdown.parse(wiki.content, env);
@@ -89,7 +139,7 @@ function readWiki(wiki) {
   for (let index = 0; index < tokens.length; index++) {
     const heading = tokens[index];
     if (heading.type !== "heading_open" || heading.tag !== "h2") continue;
-    const label = tokens[index + 1].children.map(token => token.content).join("").trim();
+    const label = inlineText(tokens[index + 1]);
     const anchor = sectionAnchor(label);
     heading.attrSet("id", anchor);
     outline.push({ title: label, href: "#" + anchor });
@@ -133,22 +183,42 @@ function pageLayout(content) {
   return layout.replace(/\{\{(\w+)\}\}/g, (_, name) => content[name] ?? "");
 }
 
+function wikiEditor(page) {
+  // Preserve Markdown formatting in the title, which isn't in the display title.
+  const firstLine = page.content.indexOf("\n");
+  const title = page.content.slice(2, firstLine);
+  const body = page.content.slice(firstLine + 1).replace(/^\n/, "");
+  const version = "sha256:" + createHash("sha256").update(page.content).digest("hex");
+  return `<form id="wiki-editor" action="${wikiURL(page.id)}" method="post" data-version="${version}" hidden>
+    <h1>Edit wiki</h1>
+    <label>Title<input name="title" required value="${escape(title)}"></label>
+    <label>Content (Markdown)<textarea name="body" rows="18" required aria-describedby="edit-help">
+${escape(body)}</textarea></label>
+    <p id="edit-help">Start with a summary. Keep at least one inline citation like <code>[^1]</code> and its definition under the final <code>## References</code> heading.
+      <a href="/episodes" target="_blank" rel="noopener">Find episode citations ↗</a></p>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button class="button primary" type="submit">Save changes</button>
+      <button class="button" type="button" id="cancel-edit">Cancel</button></div>
+  </form>`;
+}
+
 export function renderPage(wikis, selected, missing, problem) {
   const library = wikis.length ? `
-    <aside class="library" aria-label="Library">
-      <div class="library-head"><h2>Library</h2><span>${wikis.length} ${wikis.length === 1 ? "page" : "pages"}</span></div>
+    <aside class="library" aria-label="Wikis">
+      <div class="library-head"><h2>Wikis</h2><span>${wikis.length}</span></div>
       <div class="search">
-        <label for="wiki-filter" class="visually-hidden">Search pages</label>
-        <input type="search" id="wiki-filter" placeholder="Search pages" autocomplete="off">
+        <label for="wiki-filter" class="visually-hidden">Search wikis</label>
+        <input type="search" id="wiki-filter" placeholder="Search wikis" autocomplete="off" maxlength="500" aria-controls="wiki-list wiki-matches">
         <kbd aria-hidden="true">/</kbd>
       </div>
       <nav aria-label="Pages">
+        <p id="wiki-status" role="status"></p>
+        <ul id="wiki-matches" hidden></ul>
         <ul id="wiki-list">${wikis.map(wiki => `
           <li data-wiki="${escape(wiki.id)}">
             <a href="${wikiURL(wiki.id)}"${wiki.id === selected?.id ? ' aria-current="page"' : ""}>${escape(wiki.title)}</a>
           </li>`).join("")}
         </ul>
-        <p id="no-results" class="no-results" role="status" hidden>No pages match.</p>
       </nav>
     </aside>` : "";
 
@@ -156,21 +226,28 @@ export function renderPage(wikis, selected, missing, problem) {
   let context = "";
   if (selected) {
     const wiki = readWiki(selected);
-    article = '<article class="wiki">' + wiki.html + "</article>";
+    article = `<article class="wiki">
+      <div class="wiki-actions" hidden>
+        <button class="button" type="button" id="edit-wiki">Edit wiki</button>
+        <button class="button" type="button" id="delete-wiki" data-title="${escape(selected.title)}"
+          data-links="${selected.backlinks?.length || 0}">Delete</button>
+      </div>
+      <p id="delete-error" class="error" role="alert" hidden></p>
+      ${wiki.html}</article>` + wikiEditor(selected);
     const backlinks = (selected.backlinks || []).map(link => ({ title: link.title, href: wikiURL(link.wiki_id) }));
     const sources = selected.episode_ids?.length ?? 0;
     context = '<aside class="context" aria-label="Page details">'
       + `<section aria-labelledby="meta-heading"><h2 id="meta-heading">Details</h2>
       <dl class="wiki-meta"><dt>Created</dt><dd>${timestamp(selected.created_at)}</dd>
       <dt>Last edited</dt><dd>${timestamp(selected.updated_at)}</dd>
-      <dt>Sources</dt><dd>${sources} ${sources === 1 ? "conversation" : "conversations"}</dd></dl></section>`
+      <dt>Sources</dt><dd>${sources} ${sources === 1 ? "episode" : "episodes"}</dd></dl></section>`
       + navigation("contents-heading", "On this page", wiki.outline)
       + navigation("backlinks-heading", "Linked from", backlinks)
       + "</aside>";
   } else if (problem) {
-    article = empty("Your library couldn’t load.", problem);
+    article = empty("Your wikis couldn’t load.", problem);
   } else if (missing) {
-    article = empty("Page not found.", "It may have been merged or renamed. Choose another page from the library.");
+    article = empty("Wiki not found.", "It may have been deleted or merged. Choose another wiki.");
   } else {
     article = firstRun();
   }
@@ -183,9 +260,89 @@ export function renderPage(wikis, selected, missing, problem) {
   });
 }
 
+function episodeRow({ id, content, citation, recorded_at, conversation_id, captured_after }) {
+  const metadata = { id, citation, recorded_at, conversation_id, captured_after };
+  return `<li>
+    <p class="episode-text">${escape(content)}</p>
+    <div class="episode-info">
+      ${timestamp(recorded_at)}
+      <button type="button" data-episode="${escape(JSON.stringify(metadata))}" aria-haspopup="dialog" hidden>Details</button>
+    </div>
+  </li>`;
+}
+
+function advancedFilters(params, query) {
+  const fields = [
+    ["from", "From", "date"],
+    ["to", "Through", "date"],
+    ["phrase", "Exact phrase", "text"],
+    ["id", "Episode ID or citation", "text"],
+    ["conversation", "Conversation ID", "text"],
+  ];
+  const active = fields.filter(([name]) => params.get(name)?.trim()).length;
+  const clear = query ? "/episodes?q=" + encodeURIComponent(query) : "/episodes";
+  return `<details class="advanced"${active ? " open" : ""}>
+    <summary>Advanced${active ? " (" + active + ")" : ""}</summary>
+    <div class="episode-filters">
+      ${fields.map(([name, label, type]) => `<label>${label}
+        <input form="episode-search" type="${type}" name="${name}" value="${escape(params.get(name) || "")}"${type === "text" ? ' maxlength="500"' : ""}>
+      </label>`).join("")}
+      <div class="actions">
+        <button class="button" type="submit" form="episode-search">Apply filters</button>
+        <a href="${escape(clear)}">Clear filters</a>
+      </div>
+    </div>
+  </details>`;
+}
+
+export function renderEpisodes(params, result, problem) {
+  const query = params.get("q")?.trim() || "";
+  const offset = Number(params.get("offset"));
+  const hasFilters = ["from", "to", "phrase", "id", "conversation"].some(key => params.get(key)?.trim());
+  const heading = query ? "Best matches" : params.get("id") ? "Saved episode"
+    : params.get("conversation") ? "From this conversation" : hasFilters ? "Matching episodes" : "Recent episodes";
+  const filtered = query || hasFilters || offset || problem;
+  const link = (start, label) => {
+    const search = new URLSearchParams(params);
+    search.set("offset", start);
+    return `<a href="/episodes?${escape(search.toString())}">${label}</a>`;
+  };
+  const count = result?.episodes.length;
+  const emptyText = hasFilters ? "No episodes match. Try removing a filter."
+    : filtered ? "Nothing found. Try a different name or describe what you remember."
+    : "Your memories will appear here as you save them.";
+  const body = problem ? `<p class="error" role="alert">${escape(problem)}</p>` : count
+    ? `<ol class="episode-list">${result.episodes.map(episodeRow).join("")}</ol>`
+    : `<p class="problem">${offset ? link(0, "Back to the first page") : emptyText}</p>`;
+  return pageLayout({
+    title: "Episodes · A*", episodesCurrent: ' aria-current="page"', layoutClass: " single",
+    article: `<section class="episodes">
+      <h1>Search your memories</h1>
+      <form id="episode-search" action="/episodes" role="search">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <input type="search" aria-label="Search episodes" name="q" value="${escape(query)}" maxlength="500">
+        <button type="submit">Search</button>
+      </form>
+      ${advancedFilters(params, query)}
+      <div class="episode-heading">
+        <h2>${problem ? "Episodes" : heading}</h2>
+        ${filtered ? '<a href="/episodes">All episodes</a>' : ""}
+      </div>
+      ${result?.fallback ? '<p class="problem">Search by meaning is temporarily unavailable. Showing matches for individual words.</p>' : ""}
+      ${body}
+      <nav class="actions" aria-label="Episode pages">
+        ${count && offset ? link(Math.max(0, offset - pageSize), "Previous") : ""}
+        ${result?.has_more ? link(result.next_offset, "Next") : ""}
+      </nav>
+    </section>`,
+  });
+}
+
 const reportMarkdown = new MarkdownIt({ html: false });
 const eventNames = {
-  episode_reconciliation: "Filing new memories", wiki_maintenance: "Updating your wiki",
+  episode_reconciliation: "Reconciling new episodes", wiki_maintenance: "Updating your wiki",
   episode_count: "New memories added up", episode_age: "Memories were waiting", wiki_interval: "Scheduled check",
   started: "Running", completed: "Done", failed: "Failed", canceled: "Canceled", triggered: "Queued",
 };

@@ -42,7 +42,8 @@ func main() {
 	}
 
 	ctx := context.Background()
-	backend, err := store.Open(ctx, store.Config{DatabaseURL: *databaseURL, DataDir: *dataDirectory, Network: *networkID, Embeddings: wiki.OpenAIEmbeddingsFromEnv()})
+	model := wiki.OpenAIEmbeddingsFromEnv()
+	backend, err := store.Open(ctx, store.Config{DatabaseURL: *databaseURL, DataDir: *dataDirectory, Network: *networkID, Embeddings: model})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -64,6 +65,8 @@ func main() {
 
 	// server also handles supervisor event endpoints
 	mux.Handle("/dreamer-events", activityHandler(backend.Activity))
+	mux.HandleFunc("POST /episode-search", episodeSearchHandler(backend.EpisodeSearch, model))
+	mux.HandleFunc("DELETE /wikis/{id}", deleteWikiHandler(backend.Wikis))
 	var handler http.Handler
 	if multiTenant {
 		handler = scopedAccess(secret, backend.Accounts, mux)

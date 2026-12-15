@@ -119,6 +119,22 @@ func (s *Wikis) save(ctx context.Context, change wiki.Change) (wiki.SaveResult, 
 	return result, nil
 }
 
+func (s *Wikis) Delete(ctx context.Context, id, expectedFingerprint string) error {
+	unlock, err := lock(ctx, s.Directory, ".lock", true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	pages, paths, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	if page, ok := pages[id]; !ok || page.Fingerprint != expectedFingerprint {
+		return wiki.ErrConflict
+	}
+	return os.Remove(paths[id])
+}
+
 func (s *Wikis) Search(ctx context.Context, query wiki.SearchQuery) (wiki.SearchResult, error) {
 	if err := query.Validate(); err != nil {
 		return wiki.SearchResult{}, err

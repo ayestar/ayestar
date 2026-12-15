@@ -13,14 +13,15 @@
 <body>
   <a class="skip-link" href="#reader">Skip to content</a>
   <header class="topbar">
-    <a class="mark" href="/" aria-label="A* library">
+    <a class="mark" href="/" aria-label="A* wikis">
       <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
         <path class="mark-a" d="M5 3h2v1h-2z M4 4h4v1h-4z M3 5h2v1h-2z M7 5h2v1h-2z M3 6h2v1h-2z M7 6h2v1h-2z M3 7h2v1h-2z M7 7h2v1h-2z M2 8h8v1h-8z M2 9h8v1h-8z M2 10h2v1h-2z M8 10h2v1h-2z M2 11h2v1h-2z M8 11h2v1h-2z M1 12h2v1h-2z M9 12h2v1h-2z M1 13h2v1h-2z M9 13h2v1h-2z"/>
         <path class="mark-star" d="M12 0h1v2h-1z M11 2h3v1h-3z M9 3h7v1h-7z M11 4h3v1h-3z M12 5h1v2h-1z"/>
       </svg>
     </a>
     <nav aria-label="Main">
-      <a href="/"{{libraryCurrent}}>Library</a>
+      <a href="/"{{libraryCurrent}}>Wikis</a>
+      <a href="/episodes"{{episodesCurrent}}>Episodes</a>
       <a href="/activity"{{activityCurrent}}>Activity</a>
     </nav>
     <div class="tools">
@@ -45,6 +46,10 @@
     </div>
     <p id="episode-content" role="status"></p>
     <dl id="episode-metadata" hidden></dl>
+    <div class="actions" id="episode-actions" hidden>
+      <a id="episode-conversation" hidden>More from this conversation</a>
+      <button type="button" class="copy-citation" hidden>Copy citation</button>
+    </div>
   </dialog>
 </body>
 </html>

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mem/system/2/core/episode"
@@ -64,6 +65,7 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 
 	// split query into words
 	words := strings.Fields(strings.ToLower(q.Query))
+	phrase := strings.ToLower(q.Phrase)
 	for _, record := range records {
 		if err := ctx.Err(); err != nil {
 			return episode.Result{}, err
@@ -81,6 +83,9 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 			continue
 		}
 		content := strings.ToLower(record.Content)
+		if !strings.Contains(content, phrase) {
+			continue
+		}
 		matched := true
 		for _, word := range words {
 			if !strings.Contains(content, word) {
@@ -92,6 +97,13 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 			record.Citation = episode.Citation(record.ID, prefixCounts[prefix(record.ID)] > 1)
 			matches = append(matches, record)
 		}
+	}
+	if q.NewestFirst {
+		// Break ties by reverse source order, as in Postgres.
+		slices.Reverse(matches)
+		slices.SortStableFunc(matches, func(a, b episode.Episode) int {
+			return b.RecordedAt.Compare(a.RecordedAt)
+		})
 	}
 	result := episode.Result{TotalMatching: len(matches), IncompleteTail: incomplete}
 	if len(missing) > 0 {

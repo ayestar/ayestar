@@ -23,7 +23,12 @@ type SearchStore struct {
 }
 
 func (s SearchStore) Search(ctx context.Context, query semantic.Query) ([]Match, error) {
-	records, err := s.Read(ctx, Query{})
+	return s.SearchFiltered(ctx, query, Query{})
+}
+
+func (s SearchStore) SearchFiltered(ctx context.Context, query semantic.Query, filters Query) ([]Match, error) {
+	filters.Offset, filters.Limit = 0, 0
+	records, err := s.Read(ctx, filters)
 	if err != nil {
 		return nil, err
 	}

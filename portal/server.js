@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { WorkOS } from "@workos-inc/node";
-import { renderActivity, renderPage } from "./render.js";
+import { renderActivity, renderEpisodes, renderPage, wikiSearchHit } from "./render.js";
+import { episodeQuery } from "./episodes.js";
 
 const host = process.env.PORTAL_HOST || "0.0.0.0";
 const port = Number(process.env.PORTAL_PORT || 8082);
@@ -104,7 +105,10 @@ async function handleLogin(request, response, pathname, query) {
   return false;
 }
 
-async function callSystem2(name, args, token) {
+class ToolError extends Error {}
+
+async function callSystem2(name, args, token, signal) {
+  const timeout = AbortSignal.timeout(name === "save_wiki" ? 60000 : name === "search_wikis" ? 20000 : 5000);
   const response = await fetch(system2, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(token && { Authorization: "Bearer " + token }) },
@@ -114,11 +118,12 @@ async function callSystem2(name, args, token) {
       method: "tools/call",
       params: { name, arguments: args },
     }),
-    signal: AbortSignal.timeout(5000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) throw new Error("System2 returned " + response.status);
   const { result } = await response.json();
-  if (result?.isError || !result?.structuredContent) throw new Error("System2 could not run " + name);
+  if (result?.isError) throw new ToolError(result.content?.[0]?.text || "Tool failed");
+  if (!result?.structuredContent) throw new Error("System2 could not run " + name);
   return result.structuredContent;
 }
 
@@ -126,6 +131,24 @@ async function getWikis(token, ids = []) {
   const { wikis } = await callSystem2("get_wiki", ids.length ? { ids } : {}, token);
   if (!Array.isArray(wikis)) throw new Error("System2 returned an invalid wiki list");
   return wikis.sort((left, right) => left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
+}
+
+async function searchWikis(query, token, signal) {
+  // Keep the whole question for semantic ranking and exact phrases. Avoid
+  // pulling unrelated pages into the results on common question words.
+  const words = query.match(/[\p{L}\p{N}_]+/gu) || [];
+  const terms = words.filter(word => !/^(a|an|the|to|in|on|of|for|at|is|are|was|were|do|did|how|what|when|where|why|who|which|i|my|we|our|you|and|or|with|about|can|could|would|should|that|it)$/i.test(word));
+  const keywords = [...new Set([query, ...terms])];
+  let result;
+  let fallback = false;
+  try {
+    result = await callSystem2("search_wikis", { query, keywords }, token, signal);
+  } catch (error) {
+    if (signal.aborted || !words.length) throw error;
+    result = await callSystem2("search_wikis", { keywords }, token, signal);
+    fallback = true;
+  }
+  return { matches: result.matches.map(match => wikiSearchHit(match, query)), fallback };
 }
 
 async function getCitedEpisode(token, wikiID, episodeID) {
@@ -140,12 +163,82 @@ async function getCitedEpisode(token, wikiID, episodeID) {
   return { id, content, recorded_at, citation, conversation_id, captured_after };
 }
 
+async function portalRequest(path, token, options = {}) {
+  return fetch(new URL(path, system2.replace(/\/$/, "")), {
+    ...options,
+    headers: { ...options.headers, ...(token && { Authorization: "Bearer " + token }) },
+    signal: AbortSignal.timeout(25000),
+  });
+}
+
+async function updateWiki(request, response, id, token) {
+  const reply = (status, error) => response.writeHead(status, {
+    "Content-Type": "application/json", "Cache-Control": "no-store",
+  }).end(JSON.stringify({ error }));
+  let draft;
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) return reply(413, "The edit is too large to save (2 MB maximum).");
+      chunks.push(chunk);
+    }
+    draft = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return reply(400, "Couldn’t read the request. Try again.");
+  }
+  if (typeof draft?.version !== "string" || !/^sha256:[a-f0-9]{64}$/.test(draft.version)) {
+    return reply(400, "Reload the page and try again.");
+  }
+  if (request.method === "DELETE") {
+    try {
+      const result = await portalRequest("wikis/" + id, token, {
+        method: "DELETE", headers: { "If-Match": JSON.stringify(draft.version) },
+      });
+      if (result.status === 412) return reply(409, "This wiki changed or was deleted. Reload before trying again.");
+      if (result.status !== 204) throw new Error("Deletion failed");
+      return reply(200);
+    } catch {
+      return reply(503, "Couldn’t confirm deletion. Reload to check the wiki.");
+    }
+  }
+  if (typeof draft.title !== "string" || !draft.title.trim() || /[\r\n]/.test(draft.title) ||
+      typeof draft.body !== "string" || !draft.body.trim()) {
+    return reply(400, "A single-line title and page content are required.");
+  }
+  try {
+    const content = "# " + draft.title.trim() + "\n\n" + draft.body.replace(/^\n+/, "");
+    const result = await callSystem2("save_wiki", { id, content, expected_fingerprint: draft.version }, token);
+    if (result.wiki?.id !== id) throw new Error("Unexpected save response");
+    return reply(200);
+  } catch (error) {
+    if (error instanceof ToolError) {
+      if (error.message.includes("wiki fingerprint conflict")) {
+        return reply(409, "This page changed while you were editing. Copy your draft, then reload to review the latest version.");
+      }
+      if (/^(wiki |a wiki |section labels |invalid wiki link |duplicate footnote |missing footnote |## References |all footnote |episode references not found|.*ambiguous episode reference)/i.test(error.message)) {
+        return reply(422, error.message.split(/; |\. No wiki/)[0]);
+      }
+    }
+    return reply(503, "Couldn’t confirm the save. Keep your draft and try again.");
+  }
+}
+
 const server = createServer(async (request, response) => {
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    response.writeHead(405, { Allow: "GET, HEAD" }).end();
+  const { pathname, searchParams } = new URL(request.url, "http://localhost");
+  const route = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]{0,159})$/.exec(pathname);
+  const editing = route && ["PUT", "DELETE"].includes(request.method);
+  if (editing) {
+    const origin = login ? login.url : "http://" + request.headers.host;
+    if (request.headers.origin !== origin || request.headers["content-type"]?.split(";")[0] !== "application/json") {
+      response.writeHead(403).end();
+      return;
+    }
+  } else if (request.method !== "GET" && request.method !== "HEAD") {
+    response.writeHead(405, { Allow: route ? "GET, HEAD, PUT, DELETE" : "GET, HEAD" }).end();
     return;
   }
-  const { pathname, searchParams } = new URL(request.url, "http://localhost");
   const asset = assets.get(pathname);
   if (asset) {
     response.writeHead(200, { "Content-Type": asset[0] }).end(asset[1]);
@@ -159,6 +252,10 @@ const server = createServer(async (request, response) => {
       return null;
     });
     if (!visitor) {
+      if (editing) {
+        response.writeHead(401).end();
+        return;
+      }
       response.writeHead(302, { Location: "/login", "Set-Cookie": cookie(sessionCookie, "", 0) }).end();
       return;
     }
@@ -171,10 +268,11 @@ const server = createServer(async (request, response) => {
       return;
     }
   }
-  const route = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)$/.exec(pathname);
+  if (editing) return updateWiki(request, response, route[1], token);
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
+    "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   };
   const citation = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)\/episodes\/([A-Za-z0-9_-]+)$/.exec(pathname);
@@ -197,11 +295,54 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (pathname === "/wiki-search") {
+    const json = { ...headers, "Content-Type": "application/json; charset=utf-8" };
+    const query = (searchParams.get("q") || "").trim();
+    if (!query || query.length > 500) return response.writeHead(400, json).end("{}");
+    const controller = new AbortController();
+    response.on("close", () => controller.abort());
+    try {
+      const result = await searchWikis(query, token, controller.signal);
+      response.writeHead(200, json).end(JSON.stringify(result));
+    } catch {
+      if (!controller.signal.aborted) response.writeHead(503, json).end("{}");
+    }
+    return;
+  }
+
+  if (pathname === "/episodes") {
+    try {
+      const args = episodeQuery(searchParams);
+      let result;
+      if (args.query) {
+        const found = await portalRequest("episode-search", token, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args),
+        });
+        if (found.status === 400) {
+          const reason = await found.text();
+          if (reason.includes("ambiguous episode reference")) throw new RangeError("That prefix matches multiple episodes. Use a longer ID.");
+          throw new RangeError("Check your search and filters, then try again.");
+        }
+        if (!found.ok) throw new Error("Search unavailable");
+        result = await found.json();
+      } else {
+        result = await callSystem2("read_episodes", args, token);
+      }
+      if (!Array.isArray(result.episodes)) throw new Error("Invalid episode list");
+      response.writeHead(200, headers).end(renderEpisodes(searchParams, result));
+    } catch (error) {
+      const problem = error instanceof RangeError ? error.message :
+        error instanceof ToolError && error.message.includes("ambiguous episode reference")
+          ? "That prefix matches multiple episodes. Use a longer ID." : "";
+      response.writeHead(problem ? 400 : 503, headers).end(renderEpisodes(searchParams, null,
+        problem || "Episodes couldn’t load. Try the search again."));
+    }
+    return;
+  }
+
   if (pathname === "/activity") {
     try {
-      const result = await fetch(new URL("dreamer-events", system2.replace(/\/$/, "")), {
-        headers: token ? { Authorization: "Bearer " + token } : {}, signal: AbortSignal.timeout(5000),
-      });
+      const result = await portalRequest("dreamer-events", token);
       if (!result.ok) throw new Error("System2 returned " + result.status);
       const events = await result.json();
       if (!Array.isArray(events)) throw new Error("Invalid activity response");

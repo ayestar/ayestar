@@ -102,6 +102,9 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 		if q.Until != nil {
 			where = append(where, "recorded_at <= "+param(*q.Until))
 		}
+		if q.Phrase != "" {
+			where = append(where, "strpos(lower(content), "+param(strings.ToLower(q.Phrase))+") > 0")
+		}
 		for _, word := range strings.Fields(strings.ToLower(q.Query)) {
 			where = append(where, "strpos(lower(content), "+param(word)+") > 0")
 		}
@@ -114,6 +117,10 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 			limit = param(q.Limit)
 		}
 		offset := param(q.Offset)
+		order := "seq"
+		if q.NewestFirst {
+			order = "recorded_at DESC, seq DESC"
+		}
 		rows, err := tx.Query(ctx, `
 			WITH archive AS (
 				SELECT *, count(*) OVER (PARTITION BY left(id, `+strconv.Itoa(episode.PrefixLength)+`)) AS prefix_count
@@ -121,7 +128,7 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 			)
 			SELECT id, content, recorded_at, coalesce(conversation_id, ''), coalesce(captured_after, ''), prefix_count
 			FROM archive WHERE `+filter+`
-			ORDER BY seq OFFSET `+offset+` LIMIT `+limit, args...)
+			ORDER BY `+order+` OFFSET `+offset+` LIMIT `+limit, args...)
 		if err != nil {
 			return err
 		}

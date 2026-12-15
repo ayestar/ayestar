@@ -17,8 +17,10 @@ type Episode struct {
 }
 
 type Query struct {
+	NewestFirst    bool       `json:"newest_first,omitempty" jsonschema:"Order by recording time descending before pagination. Defaults to source order."`
 	IDs            []string   `json:"ids,omitempty" jsonschema:"Only include these full episode IDs or unique ID prefixes of at least eight characters. Omit to browse. Ambiguous prefixes are rejected."`
 	Query          string     `json:"query,omitempty" jsonschema:"Case-insensitive keyword search; every whitespace-separated word must occur in the content."`
+	Phrase         string     `json:"phrase,omitempty" jsonschema:"Only include episodes containing this exact phrase, ignoring case."`
 	ConversationID string     `json:"conversation_id,omitempty" jsonschema:"Only include episodes from this conversation."`
 	Since          *time.Time `json:"since,omitempty" jsonschema:"Include episodes recorded at or after this RFC3339 timestamp."`
 	Until          *time.Time `json:"until,omitempty" jsonschema:"Include episodes recorded at or before this RFC3339 timestamp."`

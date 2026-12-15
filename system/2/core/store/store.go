@@ -25,6 +25,7 @@ type Episodes interface {
 type EpisodeSearch interface {
 	episode.Reader
 	episode.Searcher
+	SearchFiltered(context.Context, semantic.Query, episode.Query) ([]episode.Match, error)
 }
 
 type Conversations interface {
@@ -34,6 +35,7 @@ type Conversations interface {
 
 type Wikis interface {
 	wiki.Store
+	Delete(ctx context.Context, id, expectedFingerprint string) error
 	WarmSearch(context.Context)
 }
 

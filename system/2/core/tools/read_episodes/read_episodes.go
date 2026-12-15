@@ -13,7 +13,7 @@ const Name = "read_episodes"
 const Description = `Read recorded episodes to understand experiences worth reconciling into wikis.
 Each episode includes a ready-to-use citation, such as episode:7d5e63d5. Copy citation verbatim into wiki footnote definitions; do not reconstruct the full ID.
 Browse all available episodes, request full IDs or unique prefixes, or filter by keywords, conversation, and recording time. Filtering is keyword matching, not semantic search.
-Without limit, return all matches. A limit controls response size only, not which episodes belong together. Results retain source order and report total_matching, has_more, and missing_ids.
+Without limit, return all matches. A limit controls response size only, not which episodes belong together. Results retain source order unless newest_first is set and report total_matching, has_more, and missing_ids.
 Conversation activity reports the latest recorded transcript activity, not whether a topic or session has ended. incomplete_tail indicates an unfinished source record.
 This is historical retrieval, including episodes that are claimed or already processed. Use list_pending_episodes to find available work; reading does not claim or complete it.`
 
