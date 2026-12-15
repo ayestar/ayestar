@@ -1,10 +1,8 @@
-# obvi not ready yet. need to fill in shit when ready
-
 # Privacy Policy
 
-Last updated: December 11, 2026
+Last updated: December 15, 2026
 
-This Privacy Policy describes how [Company Legal Name] ("Ayestar", "we", "us", or "our") collects, uses, and shares information when you use the Ayestar service, including our website, portal, MCP server, and plugins (together, the "Service").
+This Privacy Policy describes how David Mutascio, doing business as Ayestar ("Ayestar", "we", "us", or "our") collects, uses, and shares information when you use the Ayestar service, including our website, portal, MCP server, and plugins (together, the "Service").
 
 By using the Service, you agree to the collection and use of information as described in this policy.
 
@@ -47,7 +45,7 @@ We do not sell your personal information. We do not use your information for adv
 
 We share information only in the following circumstances:
 
-- **Service providers.** We use third-party providers to operate the Service, including for authentication (WorkOS), AI processing used to organize and search your memories (such as OpenAI), and hosting. These providers process information on our behalf and only as needed to provide their services to us.
+- **Service providers.** We use third-party providers to operate the Service, including for authentication (WorkOS), AI processing used to organize and search your memories (such as OpenAI and Anthropic), and network delivery (Cloudflare). These providers process information on our behalf and only as needed to provide their services to us.
 - **Legal requirements.** We may disclose information if required by law, or if we believe in good faith that disclosure is necessary to comply with legal process, protect our rights, or protect the safety of any person.
 - **Business transfers.** If we are involved in a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction.
 - **With your consent.** We may share information for other purposes with your consent.
@@ -59,8 +57,8 @@ We retain your account information, memories, and transcripts for as long as you
 ## Your Choices and Rights
 
 - **Transcripts.** You can turn transcript capture on or off at any time in your plugin settings.
-- **Access and deletion.** You can request a copy of your data or deletion of your account by contacting us at [contact email].
-- **Additional rights.** Depending on where you live, you may have the right to access, correct, delete, or port your personal information, or to object to or restrict certain processing. To exercise these rights, contact us at [contact email]. We will not discriminate against you for exercising your rights.
+- **Access and deletion.** You can request a copy of your data or deletion of your account by contacting us at david@ayestar.com.
+- **Additional rights.** Depending on where you live, you may have the right to access, correct, delete, or port your personal information, or to object to or restrict certain processing. To exercise these rights, contact us at david@ayestar.com. We will not discriminate against you for exercising your rights.
 
 ## Security
 
@@ -82,6 +80,5 @@ We may update this Privacy Policy from time to time. If we make material changes
 
 If you have questions about this Privacy Policy, contact us at:
 
-[Company Legal Name]
-[Mailing address]
-[contact email]
+David Mutascio, doing business as Ayestar
+david@ayestar.com

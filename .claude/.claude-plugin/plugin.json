@@ -1,7 +1,12 @@
 {
   "name": "ayestar",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "Apache-2.0",
+  "author": { "name": "David Mutascio", "email": "david@ayestar.com", "url": "https://www.ayestar.com" },
+  "homepage": "https://www.ayestar.com",
+  "repository": "https://github.com/ayestar/ayestar",
+  "privacyPolicyUrl": "https://www.ayestar.com/privacy",
+  "icon": "./assets/icon.png",
   "description": "Remember meaningful experiences and bring them to mind when they can help. Optional, off-by-default transcript capture sends redacted conversation text to your Ayestar server.",
   "skills": "./ayestar-memory/",
   "userConfig": {
