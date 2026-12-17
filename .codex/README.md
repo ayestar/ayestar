@@ -6,11 +6,11 @@ The MCP server must be running at `http://127.0.0.1:8080/mcp`.
 The hook loads the bundled skill on startup, resume, clear, fork, and compaction.
 Review/trust it once in `/hooks` after installing or changing the hook.
 
-For this checkout, the plugin is registered as `ayestar@mem-local` in the personal
+For this checkout, the plugin is registered as `ayestar@ayestar` in the personal
 marketplace. Install or refresh it with:
 
 ```sh
-codex plugin add ayestar@mem-local
+codex plugin add ayestar@ayestar
 ```
 
 Plugin installs use a cached copy. Refresh the installation after changing this

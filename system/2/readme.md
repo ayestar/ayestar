@@ -27,6 +27,6 @@ to test in codex, run this:
 ```sh
 codex \
   -c 'mcp_servers.system2.url="http://127.0.0.1:8081/mcp"' \
-  -c 'plugins."ayestar@mem-local".enabled=false' \
+  -c 'plugins."ayestar@ayestar".enabled=false' \
   'Read system/2/core/dreamer/instructions.md and act as that dreamer. Start with the available episodes.'
 ```

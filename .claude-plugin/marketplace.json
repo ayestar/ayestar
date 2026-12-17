@@ -1,0 +1,11 @@
+{
+  "name": "ayestar",
+  "owner": { "name": "Ayestar" },
+  "plugins": [
+    {
+      "name": "ayestar",
+      "source": "./.claude",
+      "description": "Remember meaningful experiences and bring them to mind when they can help."
+    }
+  ]
+}

@@ -5,7 +5,7 @@ Start Ayestar at `http://127.0.0.1:8080/mcp`, or set `AYESTAR_URL` to its MCP UR
 
 ```text
 /plugin marketplace add ~/Desktop/mem/.claude
-/plugin install ayestar@mem-local
+/plugin install ayestar@ayestar
 ```
 
 Or, without installing: `claude --plugin-dir ./.claude`.
