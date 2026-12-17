@@ -34,9 +34,9 @@ npx ayestar logout   # turns it off and revokes the login
 The login is saved in `~/.config/ayestar/credentials.json` and shared with the
 Codex plugin. If it expires, Claude Code says so at session start.
 
-- **Include tool output** (`/config` → Ayestar) also sends tool output.
-- A self-hosted server without login can use `/config` → Ayestar → **Save
-  conversation transcripts**, or `AYESTAR_CAPTURE=conversation`.
+- **Include tool output** (`/plugin configure ayestar@ayestar`) also sends tool output.
+- A self-hosted server without login can use `/plugin configure ayestar@ayestar`
+  → **Save conversation transcripts**, or `AYESTAR_CAPTURE=conversation`.
 - `AYESTAR_CAPTURE=full` also sends tool output (command output, file contents,
   fetched pages). `AYESTAR_CAPTURE=off` turns capture off.
 - `AYESTAR_CAPTURE` overrides the plugin setting. To exclude a work repo, put
