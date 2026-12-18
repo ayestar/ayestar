@@ -1,6 +1,6 @@
 {
   "name": "ayestar",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "description": "Log this computer in to Ayestar (https://www.ayestar.com) so local harnesses can save your conversation context.",
   "homepage": "https://www.ayestar.com",

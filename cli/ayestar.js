@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // `npx ayestar login` signs this computer in to Ayestar with a WorkOS device
 // code. Being logged in turns on conversation capture in the Claude Code and
-// Codex plugins; `npx ayestar logout` turns it off. The plugins' hooks read the
-// credentials file and refresh the token. They never start a login.
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+// Codex plugins; `npx ayestar logout` turns it off; `npx ayestar status` shows
+// which. The plugins' hooks read the credentials file and refresh the token.
+// They never start a login.
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -43,6 +44,8 @@ async function login() {
       grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code, client_id,
     });
     if (ok) {
+      // Only shown, never trusted, so the ID token isn't verified. It came straight from WorkOS.
+      const { email } = JSON.parse(Buffer.from(body.id_token.split(".")[1], "base64url"));
       await save({
         server, client_id,
         token_endpoint: workos.token_endpoint,
@@ -50,9 +53,8 @@ async function login() {
         access_token: body.access_token,
         refresh_token: body.refresh_token,
         expires_at: Math.floor(Date.now() / 1000) + body.expires_in,
+        email,
       });
-      // Only shown, never trusted, so the ID token isn't verified. It came straight from WorkOS.
-      const { email } = JSON.parse(Buffer.from(body.id_token.split(".")[1], "base64url"));
       console.log("Logged in as " + email + ". Claude Code and Codex now save your conversations to Ayestar.");
       return;
     }
@@ -85,10 +87,67 @@ async function logout() {
   if (!revoked) console.error("WorkOS could not be reached to revoke the login. It was removed from this computer.");
 }
 
-const commands = { login, logout };
+// Read only. It never refreshes the token: WorkOS rotates the refresh token on
+// every exchange, and the hooks do that under a lock this process doesn't share.
+async function status() {
+  const login = await readFile(credentials, "utf8").then(JSON.parse, () => null);
+  const mine = login?.server === server ? login : null; // Same rule as the hooks.
+  const reachable = await request(server + "/.well-known/ayestar-cli").then(response => response.ok, () => false);
+
+  // Same rule as the hooks: AYESTAR_CAPTURE wins, otherwise the login decides.
+  const override = (process.env.AYESTAR_CAPTURE || "").trim().toLowerCase();
+  const note = override ? " (AYESTAR_CAPTURE=" + override + " in this shell)" : "";
+  const off = override && !["full", "conversation", "1", "true", "yes", "on"].includes(override);
+  let account = "not logged in";
+  let capture = "off. Run: npx ayestar login";
+  if (mine?.refresh_token) {
+    account = "logged in" + (mine.email ? " as " + mine.email : "");
+    capture = off ? "off" + note : "on" + (override === "full" ? ", including tool output" : "") + note;
+  } else if (mine) {
+    // The hooks keep only the server after WorkOS rejects the refresh token.
+    account = "login expired";
+    capture = "paused. Run: npx ayestar login";
+  } else if (off) {
+    capture = "off" + note;
+  }
+
+  // The hooks write a cursor file per transcript only after the server accepts an upload.
+  const claude = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const plugins = join(claude, "plugins", "data");
+  const pluginDirs = await readdir(plugins).then(names => names.map(name => join(plugins, name, "ayestar-capture")), () => []);
+  const claudeSaved = Math.max(...await Promise.all([...pluginDirs, join(claude, "ayestar-capture")].map(newest)));
+  const codexSaved = await newest(join(process.env.CODEX_HOME || join(homedir(), ".codex"), "ayestar-capture"));
+
+  const row = (label, value) => console.log(label.padEnd(12) + value);
+  row("Server", server + (reachable ? " (reachable)" : " (unreachable)"));
+  row("Login", account);
+  row("Capture", capture);
+  row("Last saved", "Claude Code  " + ago(claudeSaved));
+  row("", "Codex        " + ago(codexSaved));
+  process.exitCode = capture.startsWith("on") ? 0 : 1;
+}
+
+// The newest cursor file's modification time in milliseconds, or 0.
+async function newest(dir) {
+  const names = await readdir(dir).catch(() => []);
+  const times = await Promise.all(names.filter(name => name.endsWith(".json")).map(name => stat(join(dir, name)).then(info => info.mtimeMs, () => 0)));
+  return Math.max(0, ...times);
+}
+
+function ago(time) {
+  if (!time) return "never";
+  const seconds = (Date.now() - time) / 1000;
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]]) {
+    const count = Math.floor(seconds / size);
+    if (count >= 1) return count + " " + unit + (count > 1 ? "s" : "") + " ago";
+  }
+  return "just now";
+}
+
+const commands = { login, logout, status };
 const command = commands[process.argv[2]];
 if (!command) {
-  console.error("Usage: npx ayestar login | logout");
+  console.error("Usage: npx ayestar login | logout | status");
   process.exit(2);
 }
 command().catch(error => {
