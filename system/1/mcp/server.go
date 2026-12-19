@@ -63,6 +63,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		Name:        episode.RememberEpisodeName,
 		Description: episode.RememberEpisodeDescription,
 		Annotations: writes("Remember"),
+		Meta:        mcp.Meta{"anthropic/alwaysLoad": true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input episode.RememberEpisodeInput) (*mcp.CallToolResult, episode.Episode, error) {
 		episode, err := remember.Execute(ctx, input)
 		return nil, episode, err
@@ -75,6 +76,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		Name:         recalltool.Name,
 		Description:  recalltool.Description,
 		Annotations:  reads("Recall memories"),
+		Meta:         mcp.Meta{"anthropic/alwaysLoad": true},
 		InputSchema:  mcpschema.For[recalltool.Input](),
 		OutputSchema: mcpschema.For[recalltool.Output](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input recalltool.Input) (*mcp.CallToolResult, recalltool.Output, error) {
@@ -86,6 +88,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		Name:         getwiki.Name,
 		Description:  "Read whole wikis by known ID, including pages linked from recall results. Reports missing IDs.",
 		Annotations:  reads("Read memory wikis"),
+		Meta:         mcp.Meta{"anthropic/alwaysLoad": false},
 		InputSchema:  mcpschema.For[getWikiInput](),
 		OutputSchema: mcpschema.For[getwiki.Output](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getWikiInput) (*mcp.CallToolResult, getwiki.Output, error) {
@@ -99,6 +102,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 		Name:         "get_episode",
 		Description:  "Read the archived episode behind a wiki citation. Returns its content and, when available, conversation_id and captured_after for get_conversation.",
 		Annotations:  reads("Read a memory"),
+		Meta:         mcp.Meta{"anthropic/alwaysLoad": false},
 		InputSchema:  mcpschema.For[getEpisodeInput](),
 		OutputSchema: mcpschema.For[episode_store.Episode](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input getEpisodeInput) (*mcp.CallToolResult, episode_store.Episode, error) {
@@ -122,6 +126,7 @@ func newServer(store episode.EpisodeStore, wikis wikiReader, episodes episodeRea
 			Name:         "get_conversation",
 			Description:  getconversation.Description,
 			Annotations:  reads("Read a saved conversation"),
+			Meta:         mcp.Meta{"anthropic/alwaysLoad": false},
 			InputSchema:  mcpschema.For[getconversation.Input](),
 			OutputSchema: mcpschema.For[getconversation.Output](),
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, input getconversation.Input) (*mcp.CallToolResult, getconversation.Output, error) {

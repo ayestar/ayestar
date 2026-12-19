@@ -2,7 +2,8 @@
   "mcpServers": {
     "ayestar": {
       "type": "http",
-      "url": "${AYESTAR_URL:-https://www.ayestar.com/mcp}"
+      "url": "${AYESTAR_URL:-https://www.ayestar.com/mcp}",
+      "alwaysLoad": true
     }
   }
 }
