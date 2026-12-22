@@ -53,7 +53,9 @@ adapter and signs in without enabling capture. Requires Node 18+ and Python
 Create a network in the portal or with `npx ayestar network create work`.
 Run `npx ayestar network list` to see your networks. Set the default in the
 portal or with `npx ayestar network default work`. To override the default
-for a new session, run `AYESTAR_NETWORK=work codex`.
+for a new session, run `AYESTAR_NETWORK=work codex --no-daemon`. Without
+`--no-daemon`, Codex's shared background server ignores the shell's
+`AYESTAR_NETWORK` and uses the default network.
 Members of a shared network can read saved conversations there. A resumed conversation keeps its original network on this computer.
 
 ## Conversation capture (optional, off by default)

@@ -8,7 +8,7 @@ npx ayestar login
 npx ayestar network list
 npx ayestar network create work
 AYESTAR_NETWORK=work claude
-AYESTAR_NETWORK=work codex
+AYESTAR_NETWORK=work codex --no-daemon
 ```
 
 Open the link, verify the code and approve. Login also installs the local
@@ -36,7 +36,9 @@ letter or digit.
 `network list` shows your role, episode and wiki counts, and which network
 is the default. The CLI and portal set the same default for ChatGPT, Claude.ai,
 Claude Code and Codex. Use `AYESTAR_NETWORK=work` to override it for a new
-coding session. The list marks that network with `shell`.
+coding session. The list marks that network with `shell`. Codex needs
+`--no-daemon` for this: its shared background server starts the plugin with
+its own environment, not the shell's.
 
 The plugins save the network ID and account for each conversation on this
 computer. Resuming keeps that ID across renames and default changes. A conflicting selection,

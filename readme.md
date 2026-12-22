@@ -44,12 +44,13 @@ the [CLI](cli/README.md) needs Node 18+ and Python 3.9+ on macOS or Linux.
 npx ayestar login
 npx ayestar network create work
 AYESTAR_NETWORK=work claude
-AYESTAR_NETWORK=work codex
+AYESTAR_NETWORK=work codex --no-daemon
 ```
 
 list networks with `npx ayestar network list`. set your default in the portal
 or with `npx ayestar network default work`. use `AYESTAR_NETWORK` to override
-it for a new session.
+it for a new session. codex needs `--no-daemon` for this, since its shared
+background server ignores the shell's environment.
 
 ## transcript capture
 
