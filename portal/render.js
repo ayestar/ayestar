@@ -389,9 +389,11 @@ export function renderActivity(events, problem) {
 
 // Scope navigation, source links and editor/search form actions together.
 // Markdown text is escaped before this point. Assets and sign-in stay global.
-export function scopePage(html, id) {
+export function scopePage(html, id, name) {
   if (!id) return html;
   return html.replace("<body>", '<body data-network="' + escape(id) + '">')
+    .replace('popovertarget="network-menu" hidden>', 'popovertarget="network-menu" aria-label="Network: ' + escape(name) + '">')
+    .replace('<span id="network-current">Networks<', '<span id="network-current">' + escape(name) + "<")
     .replace(/(<(?:a|form) [^>]*?>)/g, tag => tag.replace(
       / (href|action|data-episode-url)="\/(?=(?:wikis\/|episodes\b|activity\b|"))/g,
       ' $1="/n/' + encodeURIComponent(id) + '/'));

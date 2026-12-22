@@ -268,7 +268,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(200, { "Content-Type": asset[0] }).end(asset[1]);
     return;
   }
-  let token, network;
+  let token, network, networkName;
   if (login) {
     if (await handleLogin(request, response, pathname, searchParams)) return;
     const visitor = await signedIn(request).catch(error => {
@@ -289,8 +289,8 @@ const server = createServer(async (request, response) => {
       const result = await accountRequest(visitor.user, "token", scope?.[1]);
       if (result.status === 404) return response.writeHead(404).end("Network unavailable.");
       if (!result.ok) throw new Error("Could not resolve network");
-      ({ token, network } = await result.json());
-      if (!token || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(network) || (scope && network !== scope[1])) {
+      ({ token, network, name: networkName } = await result.json());
+      if (!token || !networkName || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(network) || (scope && network !== scope[1])) {
         throw new Error("Invalid network response");
       }
     } catch (error) {
@@ -306,7 +306,7 @@ const server = createServer(async (request, response) => {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   };
-  const page = (status, html) => response.writeHead(status, headers).end(scopePage(html, network));
+  const page = (status, html) => response.writeHead(status, headers).end(scopePage(html, network, networkName));
   const citation = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)\/episodes\/([A-Za-z0-9_-]+)$/.exec(pathname);
   if (citation) {
     const episodeHeaders = { ...headers, "X-Content-Type-Options": "nosniff", Vary: "Accept" };

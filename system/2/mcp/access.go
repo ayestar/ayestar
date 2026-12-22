@@ -35,7 +35,7 @@ func scopedAccess(secret []byte, db *postgres.DB, next http.Handler) http.Handle
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]string{"network": member.Network, "token": network.IssueMember(secret, member.ID, time.Hour)})
+			json.NewEncoder(w).Encode(map[string]string{"network": member.Network, "name": member.Name, "token": network.IssueMember(secret, member.ID, time.Hour)})
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/networks" {

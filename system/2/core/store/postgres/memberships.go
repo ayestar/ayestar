@@ -40,6 +40,7 @@ var (
 type Membership struct {
 	ID      int64
 	Network string
+	Name    string
 }
 
 func (db *DB) ResolveNetwork(ctx context.Context, subject, name, id string) (Membership, error) {
@@ -52,10 +53,10 @@ func (db *DB) ResolveNetwork(ctx context.Context, subject, name, id string) (Mem
 	}
 	var found Membership
 	err := db.pool.QueryRow(ctx, `
-        SELECT n.id, n.network_id
+        SELECT n.id, n.network_id, n.name
         FROM account_networks n JOIN mem_accounts a ON a.id=n.account_id
         WHERE a.subject=$1 AND ($2='' OR n.name=$2) AND ($3='' OR n.network_id=$3)`,
-		subject, name, id).Scan(&found.ID, &found.Network)
+		subject, name, id).Scan(&found.ID, &found.Network, &found.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, ErrNoNetwork
 	}

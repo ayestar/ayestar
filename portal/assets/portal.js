@@ -134,7 +134,6 @@ if (currentNetwork) {
       error.textContent = problem.message;
     }
   }
-  networkButton.hidden = false;
   menu.addEventListener("beforetoggle", () => {
     const button = networkButton.getBoundingClientRect();
     menu.style.top = button.bottom + 8 + "px";
