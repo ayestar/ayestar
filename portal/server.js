@@ -10,7 +10,7 @@ const host = process.env.PORTAL_HOST || "0.0.0.0";
 const port = Number(process.env.PORTAL_PORT || 8082);
 const system2 = process.env.SYSTEM2_MCP_URL || "http://127.0.0.1:8081/mcp";
 
-// With WorkOS configured, every page requires sign-in and shows only the user's own network.
+// With WorkOS configured, every page requires sign-in and a network membership.
 const login = process.env.WORKOS_API_KEY && {
   workos: new WorkOS(process.env.WORKOS_API_KEY, { clientId: process.env.WORKOS_CLIENT_ID }),
   clientId: process.env.WORKOS_CLIENT_ID,
@@ -68,7 +68,38 @@ async function accountRequest(user, route, id, body) {
   });
 }
 
-async function manageNetworks(request, response, user) {
+async function manageMembers(user, id, body) {
+  if (!id) return new Response("Missing network.", { status: 400 });
+  let change;
+  if (body !== undefined) {
+    try { change = JSON.parse(body); } catch { return new Response("Invalid change.", { status: 400 }); }
+    if (change?.action === "leave" || change?.action === "remove") {
+      return accountRequest(user, "members", id, JSON.stringify({ action: change.action, member: change.member }));
+    }
+    if (change?.action !== "add" || typeof change.email !== "string" || !change.email.trim()) {
+      return new Response("Enter an email address.", { status: 400 });
+    }
+  }
+
+  // Check ownership before querying the directory. Never accept a WorkOS ID from the browser.
+  const result = await accountRequest(user, "members", id);
+  if (!result.ok) return result;
+  const members = await result.json();
+  const directory = login.workos.userManagement;
+  if (change) {
+    const email = change.email.trim().toLowerCase();
+    const { data } = await directory.listUsers({ email });
+    const target = data.find(person => person.emailVerified && person.email.toLowerCase() === email);
+    if (!target) return new Response("No verified Ayestar account found.", { status: 404 });
+    return accountRequest(user, "members", id, JSON.stringify({ action: "add", target: target.id }));
+  }
+  return Response.json(await Promise.all(members.filter(m => m.role === "member").map(async member => {
+    const person = await directory.getUser(member.subject).catch(() => null);
+    return { id: member.id, email: person?.email ?? "Member #" + member.id };
+  })));
+}
+
+async function manageNetworks(request, response, user, pathname, id) {
   let body;
   if (request.method === "POST") {
     body = "";
@@ -78,7 +109,9 @@ async function manageNetworks(request, response, user) {
       if (body.length > 4096) return response.writeHead(413).end();
     }
   }
-  const result = await accountRequest(user, "networks", "", body);
+  const result = pathname === "/members"
+    ? await manageMembers(user, id, body)
+    : await accountRequest(user, "networks", "", body);
   response.writeHead(result.status, {
     "Content-Type": result.ok ? "application/json" : "text/plain; charset=utf-8",
     "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -249,7 +282,7 @@ const server = createServer(async (request, response) => {
   const scope = login && /^\/n\/([A-Za-z0-9_.-]+)(?=\/)/.exec(url.pathname);
   const pathname = scope ? url.pathname.slice(scope[0].length) : url.pathname;
   const searchParams = url.searchParams;
-  const managing = login && pathname === "/networks";
+  const managing = login && (pathname === "/networks" || pathname === "/members");
   const changing = managing && request.method === "POST";
   const route = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]{0,159})$/.exec(pathname);
   const editing = route && ["PUT", "DELETE"].includes(request.method);
@@ -285,7 +318,7 @@ const server = createServer(async (request, response) => {
     }
     if (visitor.setCookie) response.setHeader("Set-Cookie", visitor.setCookie);
     try {
-      if (managing) return await manageNetworks(request, response, visitor.user);
+      if (managing) return await manageNetworks(request, response, visitor.user, pathname, searchParams.get("id"));
       const result = await accountRequest(visitor.user, "token", scope?.[1]);
       if (result.status === 404) return response.writeHead(404).end("Network unavailable.");
       if (!result.ok) throw new Error("Could not resolve network");

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mem/system/2/core/conversation"
+	"mem/system/2/core/network"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -21,6 +22,10 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 	if !conversation.ValidID(id) {
 		return errors.New("invalid conversation ID")
 	}
+	if len(uploads) == 0 {
+		return nil
+	}
+	account := network.Account(ctx)
 	ids := make([]string, 0, len(uploads))
 	uploads = append([]conversation.Upload(nil), uploads...)
 	for i, upload := range uploads {
@@ -37,6 +42,18 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		if err := lock(ctx, tx, network, "conversation:"+id); err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO conversation_contributors (network_id, conversation_id, contributor_id)
+			VALUES ($1, $2, nullif($3::bigint, 0)) ON CONFLICT DO NOTHING`, network, id, account); err != nil {
+			return err
+		}
+		contributor, err := conversationContributor(ctx, tx, network, id)
+		if err != nil {
+			return err
+		}
+		if contributor != account {
+			return conversation.ErrContributor
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT id, coalesce(recorded_at, ''), coalesce(turn_id, ''), item::text
@@ -79,6 +96,13 @@ func (s *Conversations) Append(ctx context.Context, id string, uploads []convers
 	})
 }
 
+func conversationContributor(ctx context.Context, tx pgx.Tx, network, id string) (int64, error) {
+	var account int64
+	err := tx.QueryRow(ctx, `SELECT coalesce(contributor_id, 0) FROM conversation_contributors
+		WHERE network_id = $1 AND conversation_id = $2`, network, id).Scan(&account)
+	return account, err
+}
+
 func (s *Conversations) Contains(ctx context.Context, conversationID, itemID string) (bool, error) {
 	if !conversation.ValidID(conversationID) {
 		return false, errors.New("invalid conversation ID")
@@ -104,7 +128,11 @@ func (s *Conversations) ReadContext(ctx context.Context, q conversation.Query) (
 		if len(messages) == 0 {
 			return fmt.Errorf("%w: %s", conversation.ErrNotFound, q.ConversationID)
 		}
-		result = conversation.Context{ConversationID: q.ConversationID, AroundID: q.AroundID, Messages: messages, Activity: activityOf(messages)}
+		contributor, err := conversationContributor(ctx, tx, network, q.ConversationID)
+		if err != nil {
+			return err
+		}
+		result = conversation.Context{ConversationID: q.ConversationID, ContributorID: contributor, AroundID: q.AroundID, Messages: messages, Activity: activityOf(messages)}
 		if q.AroundID == "" {
 			return nil
 		}

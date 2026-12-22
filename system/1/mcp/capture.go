@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"mem/system/2/core/conversation"
@@ -25,7 +26,7 @@ func newCaptureHandler(episodes conversationLinker, conversations conversation.W
 			return
 		}
 		if err := conversations.Append(r.Context(), input.ConversationID, input.Messages); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			captureError(w, err)
 			return
 		}
 		if input.EpisodeID != "" {
@@ -35,10 +36,18 @@ func newCaptureHandler(episodes conversationLinker, conversations conversation.W
 				return
 			}
 			if err := episodes.LinkConversation(r.Context(), input.EpisodeID, input.ConversationID, input.CapturedAfter); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				captureError(w, err)
 				return
 			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func captureError(w http.ResponseWriter, err error) {
+	if errors.Is(err, conversation.ErrContributor) {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }

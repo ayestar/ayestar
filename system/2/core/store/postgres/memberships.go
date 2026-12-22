@@ -24,7 +24,7 @@ type AvailableNetwork struct {
 }
 
 var (
-	ErrNotOwner        = errors.New("only the owner can delete a network")
+	ErrNotOwner        = errors.New("only the network owner can do that")
 	ErrDefaultInUse    = errors.New("another account uses this network as its default")
 	ErrNoNetwork       = errors.New("network unavailable for this account")
 	ErrNoGrant         = errors.New("invalid or expired agent grant")
@@ -39,6 +39,7 @@ var (
 // revocation has a new ID, even when the account and network are unchanged.
 type Membership struct {
 	ID      int64
+	Account int64
 	Network string
 	Name    string
 }
@@ -53,10 +54,10 @@ func (db *DB) ResolveNetwork(ctx context.Context, subject, name, id string) (Mem
 	}
 	var found Membership
 	err := db.pool.QueryRow(ctx, `
-        SELECT n.id, n.network_id, n.name
+        SELECT n.id, n.account_id, n.network_id, n.name
         FROM account_networks n JOIN mem_accounts a ON a.id=n.account_id
         WHERE a.subject=$1 AND ($2='' OR n.name=$2) AND ($3='' OR n.network_id=$3)`,
-		subject, name, id).Scan(&found.ID, &found.Network, &found.Name)
+		subject, name, id).Scan(&found.ID, &found.Account, &found.Network, &found.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, ErrNoNetwork
 	}
@@ -94,6 +95,15 @@ type NetworkChange struct {
 	Confirm string `json:"confirm"`
 }
 
+func createNetwork(ctx context.Context, tx pgx.Tx, account int64, name string) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `
+		WITH added AS (INSERT INTO networks (id) VALUES (gen_random_uuid()::text) RETURNING id)
+		INSERT INTO account_networks(network_id,account_id,role,name)
+		SELECT id,$1,'owner',$2 FROM added RETURNING network_id`, account, name).Scan(&id)
+	return id, err
+}
+
 func (db *DB) ChangeNetwork(ctx context.Context, subject string, c NetworkChange) error {
 	if (c.Action == "create" || c.Action == "rename") && !networkName.MatchString(c.Name) {
 		return ErrNetworkName
@@ -108,8 +118,7 @@ func (db *DB) ChangeNetwork(ctx context.Context, subject string, c NetworkChange
 			return err
 		}
 		if c.Action == "create" {
-			_, err := tx.Exec(ctx, `WITH added AS (INSERT INTO networks (id) VALUES (gen_random_uuid()::text) RETURNING id)
-   INSERT INTO account_networks(network_id,account_id,role,name) SELECT id,$1,'owner',$2 FROM added`, account, c.Name)
+			_, err := createNetwork(ctx, tx, account, c.Name)
 			return err
 		}
 		var name, role string
@@ -165,12 +174,15 @@ func (db *DB) IssueGrant(ctx context.Context, membership int64, expiry time.Time
 	return token, err
 }
 
-func (db *DB) GrantNetwork(ctx context.Context, token string) (string, error) {
+func (db *DB) GrantMembership(ctx context.Context, token string) (Membership, error) {
 	digest := sha256.Sum256([]byte(token))
-	var id string
-	err := db.pool.QueryRow(ctx, "SELECT n.network_id FROM agent_grants g JOIN account_networks n ON n.id=g.membership_id WHERE g.digest=$1 AND g.expires_at>now()", digest[:]).Scan(&id)
+	var member Membership
+	err := db.pool.QueryRow(ctx, `
+		SELECT n.id, n.account_id, n.network_id, n.name
+		FROM agent_grants g JOIN account_networks n ON n.id=g.membership_id
+		WHERE g.digest=$1 AND g.expires_at>now()`, digest[:]).Scan(&member.ID, &member.Account, &member.Network, &member.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNoGrant
+		return Membership{}, ErrNoGrant
 	}
-	return id, err
+	return member, err
 }

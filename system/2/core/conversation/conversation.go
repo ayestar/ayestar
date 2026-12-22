@@ -11,6 +11,7 @@ import (
 var (
 	ErrNotFound     = errors.New("conversation not found")
 	ErrItemNotFound = errors.New("conversation item not found")
+	ErrContributor  = errors.New("only the contributor can append or link a conversation")
 	validID         = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,160}$`)
 )
 
@@ -66,6 +67,7 @@ func (q Query) Validate() error {
 
 type Context struct {
 	ConversationID string    `json:"conversation_id"`
+	ContributorID  int64     `json:"contributor_id,omitempty"`
 	AroundID       string    `json:"around_id,omitempty"`
 	Messages       []Message `json:"messages"`
 	HasMoreBefore  bool      `json:"has_more_before"`

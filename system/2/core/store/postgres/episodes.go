@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"mem/system/2/core/conversation"
 	"mem/system/2/core/episode"
+	"mem/system/2/core/network"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -20,23 +22,28 @@ func (s *Episodes) Save(ctx context.Context, e episode.Episode) error {
 	if e.ID == "" || strings.TrimSpace(e.Content) == "" || e.RecordedAt.IsZero() {
 		return errors.New("episode ID, content, and recording time are required")
 	}
+	account := network.Account(ctx)
 	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO episodes (network_id, id, content, recorded_at, conversation_id, captured_after)
-			VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''))
+			INSERT INTO episodes (network_id, id, content, recorded_at, conversation_id, captured_after, contributor_id)
+			VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), nullif($7::bigint, 0))
 			ON CONFLICT DO NOTHING`,
-			network, e.ID, e.Content, e.RecordedAt, e.ConversationID, e.CapturedAfter)
+			network, e.ID, e.Content, e.RecordedAt, e.ConversationID, e.CapturedAfter, account)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			var content string
 			var recordedAt time.Time
-			if err := tx.QueryRow(ctx, `SELECT content, recorded_at FROM episodes WHERE network_id = $1 AND id = $2`, network, e.ID).Scan(&content, &recordedAt); err != nil {
+			var contributor int64
+			err := tx.QueryRow(ctx, `
+				SELECT content, recorded_at, coalesce(contributor_id, 0)
+				FROM episodes WHERE network_id = $1 AND id = $2`, network, e.ID).Scan(&content, &recordedAt, &contributor)
+			if err != nil {
 				return err
 			}
-			if content != e.Content || !recordedAt.Equal(e.RecordedAt) {
-				return errors.New("episode ID already has different content or recording time")
+			if contributor != account || content != e.Content || !recordedAt.Equal(e.RecordedAt) {
+				return errors.New("episode ID already has different contributor, content or recording time")
 			}
 			return nil
 		}
@@ -46,14 +53,22 @@ func (s *Episodes) Save(ctx context.Context, e episode.Episode) error {
 }
 
 func (s *Episodes) LinkConversation(ctx context.Context, id, conversationID, capturedAfter string) error {
+	account := network.Account(ctx)
 	return s.db.inNetwork(ctx, func(tx pgx.Tx, network string) error {
 		var current *string
-		err := tx.QueryRow(ctx, `SELECT conversation_id FROM episodes WHERE network_id = $1 AND id = $2 FOR UPDATE`, network, id).Scan(&current)
+		var allowed bool
+		err := tx.QueryRow(ctx, `
+			SELECT e.conversation_id, coalesce(e.contributor_id, 0) = $4 AND coalesce(c.contributor_id, 0) = $4
+			FROM episodes e JOIN conversation_contributors c ON c.network_id = e.network_id AND c.conversation_id = $3
+			WHERE e.network_id = $1 AND e.id = $2 FOR UPDATE OF e`, network, id, conversationID, account).Scan(&current, &allowed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errors.New("episode not found")
 		}
 		if err != nil {
 			return err
+		}
+		if !allowed {
+			return conversation.ErrContributor
 		}
 		if current != nil {
 			if *current != conversationID {
@@ -126,7 +141,7 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 				SELECT *, count(*) OVER (PARTITION BY left(id, `+strconv.Itoa(episode.PrefixLength)+`)) AS prefix_count
 				FROM episodes WHERE network_id = $1
 			)
-			SELECT id, content, recorded_at, coalesce(conversation_id, ''), coalesce(captured_after, ''), prefix_count
+			SELECT id, content, recorded_at, coalesce(conversation_id, ''), coalesce(captured_after, ''), coalesce(contributor_id, 0), prefix_count
 			FROM archive WHERE `+filter+`
 			ORDER BY `+order+` OFFSET `+offset+` LIMIT `+limit, args...)
 		if err != nil {
@@ -134,7 +149,7 @@ func (s *Episodes) Read(ctx context.Context, q episode.Query) (episode.Result, e
 		}
 		var e episode.Episode
 		var prefixCount int
-		_, err = pgx.ForEachRow(rows, []any{&e.ID, &e.Content, &e.RecordedAt, &e.ConversationID, &e.CapturedAfter, &prefixCount}, func() error {
+		_, err = pgx.ForEachRow(rows, []any{&e.ID, &e.Content, &e.RecordedAt, &e.ConversationID, &e.CapturedAfter, &e.ContributorID, &prefixCount}, func() error {
 			e.RecordedAt = e.RecordedAt.UTC()
 			e.Citation = episode.Citation(e.ID, prefixCount > 1)
 			result.Episodes = append(result.Episodes, e)

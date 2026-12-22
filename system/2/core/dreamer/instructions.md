@@ -22,6 +22,11 @@ forcing a fixed group size, cadence, or quota.
 
 ## Episode reconciliation
 
+`contributor_id` identifies the account that supplied an episode or transcript.
+Check who the evidence describes. Different contributors can have different
+preferences without anyone changing their mind. Keep personal preferences
+separate from group decisions and leave unknown attribution unresolved.
+
 Start with `list_pending_episodes` and read relevant
 episodes with `read_episodes`. Prefer older work while selecting related episodes
 from the evidence. Claim the selected full IDs with `claim_episodes` before

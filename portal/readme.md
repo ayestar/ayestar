@@ -1,5 +1,17 @@
 # Wiki portal
 
+In the signed-in portal, choose **Manage networks → Share** and enter an
+existing user's verified email. Access starts immediately. No email is sent.
+Members can read earlier memories and saved conversations, contribute new
+ones, and edit or delete wikis. Joining leaves their default unchanged.
+If a name is taken, the new alias gets a suffix such as `-2`.
+
+Under **Manage networks**, owners see each shared network's **Members**
+section with a count and a **Remove** button next to each email.
+Members can choose **Leave**.
+Contributions stay in the network. If access ends for a member's default,
+Ayestar uses their oldest private network or creates one if needed.
+
 With System2 running, start the portal from the repo root.
 
 ```sh

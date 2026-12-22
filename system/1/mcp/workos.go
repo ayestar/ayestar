@@ -107,7 +107,7 @@ func inAccountNetwork(db *postgres.DB, next http.Handler) http.Handler {
 			accounts.Error(out, err)
 			return
 		}
-		next.ServeHTTP(out, r.WithContext(network.With(r.Context(), member.Network)))
+		next.ServeHTTP(out, r.WithContext(network.WithAccount(r.Context(), member.Network, member.Account)))
 	})
 }
 
@@ -181,7 +181,7 @@ func withGrant(db *postgres.DB, next, fallback http.Handler) http.Handler {
 			fallback.ServeHTTP(w, r)
 			return
 		}
-		id, err := db.GrantNetwork(r.Context(), bearer)
+		member, err := db.GrantMembership(r.Context(), bearer)
 		if errors.Is(err, postgres.ErrNoGrant) {
 			http.Error(w, err.Error(), 401)
 			return
@@ -190,11 +190,11 @@ func withGrant(db *postgres.DB, next, fallback http.Handler) http.Handler {
 			http.Error(w, "could not check agent grant", 500)
 			return
 		}
-		if len(r.Header.Values("X-Ayestar-Network-ID")) != 1 || len(r.Header.Values("X-Ayestar-Network")) > 0 || r.Header.Get("X-Ayestar-Network-ID") != id {
+		if len(r.Header.Values("X-Ayestar-Network-ID")) != 1 || len(r.Header.Values("X-Ayestar-Network")) > 0 || r.Header.Get("X-Ayestar-Network-ID") != member.Network {
 			http.Error(w, "network mismatch", 403)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(network.With(r.Context(), id)))
+		next.ServeHTTP(w, r.WithContext(network.WithAccount(r.Context(), member.Network, member.Account)))
 	})
 }
 

@@ -598,7 +598,7 @@ main:focus { outline: none; }
   padding: 14px 12px 14px 20px;
   border-bottom: 1px solid var(--line);
 }
-.network-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.network-name { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .network-name .network-link { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
 .network-name .network-link:hover { color: var(--link); }
 #networks .network-info { grid-column: 1; margin: 3px 0 0 16px; font: 12px/1.6 var(--mono); }
@@ -611,6 +611,11 @@ main:focus { outline: none; }
 .network-info ~ .network-edit { margin: 12px 8px 2px 16px; }
 #networks .network-edit p { margin-bottom: 10px; color: var(--text); font-size: 14px; }
 .network-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.network-members { grid-column: 1 / -1; margin: 12px 8px 2px 16px; }
+.network-members h3 { margin: 0; font: 500 13px/1.5 var(--sans); }
+.network-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.network-member button { padding: 4px 10px; font-size: 13px; }
+.network-member button:hover { color: var(--danger); border-color: var(--danger); }
 .network-fields input {
   flex: 1 1 160px;
   min-width: 0;

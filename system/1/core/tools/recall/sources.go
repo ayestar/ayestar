@@ -254,7 +254,7 @@ func mergeSources(hits []Result, sources []sourceMatch) []Result {
 		sourceRank++
 		if !ok {
 			i = len(hits)
-			hits = append(hits, Result{Type: "episode", ID: e.ID, Content: e.Content, RecordedAt: &e.RecordedAt,
+			hits = append(hits, Result{Type: "episode", ID: e.ID, ContributorID: e.ContributorID, Content: e.Content, RecordedAt: &e.RecordedAt,
 				ConversationID: e.ConversationID, CapturedAfter: e.CapturedAfter, Match: Evidence{MatchedTerms: []string{}}})
 			positions[e.ID] = i
 		}

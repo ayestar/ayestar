@@ -24,17 +24,18 @@ if (currentNetwork) {
     return link;
   }
 
-  // Rename and delete both edit a name inside the network's row.
-  function nameForm(label, value, title, submit, cancel) {
+  function editForm(label, value, title, submit, cancel, type = "text") {
     const form = element("form", "network-edit");
     const fields = element("div", "network-fields");
-    const input = create.elements.namedItem("name").cloneNode();
+    const input = type === "email" ? document.createElement("input") : create.elements.namedItem("name").cloneNode();
+    input.type = type;
+    input.required = true;
     input.removeAttribute("id");
     input.placeholder = "";
     input.value = value;
     input.setAttribute("aria-label", label);
     const save = element("button", "button", title);
-    const back = element("button", "button", "Cancel");
+    const back = element("button", "button", type === "email" ? "Done" : "Cancel");
     back.type = "button";
     back.onclick = cancel;
     form.onsubmit = event => {
@@ -44,6 +45,35 @@ if (currentNetwork) {
     fields.append(input, save, back);
     form.append(fields);
     return { form, input, save };
+  }
+
+  const membersURL = id => "/members?id=" + encodeURIComponent(id);
+
+  async function showMembers(item, section) {
+    const title = element("h3", "", "Loading members…");
+    section.append(title);
+    try {
+      const result = await fetch(membersURL(item.id), { redirect: "error" });
+      if (!result.ok) throw new Error(await result.text() || "Could not load members.");
+      const members = await result.json();
+      title.textContent = "Members (" + members.length + ")";
+      for (const member of members) {
+        const line = element("div", "network-member");
+        const remove = element("button", "button", "Remove");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Remove " + member.email + " from " + item.name);
+        remove.onclick = () => {
+          if (confirm("Remove " + member.email + " from " + item.name + "? Their contributions will remain.")) {
+            networks({ action: "remove", id: item.id, member: member.id });
+          }
+        };
+        line.append(element("span", "", member.email), remove);
+        section.append(line);
+      }
+    } catch (problem) {
+      title.textContent = "Members";
+      section.append(element("p", "error", problem.message));
+    }
   }
 
   function networkRow(item) {
@@ -57,6 +87,11 @@ if (currentNetwork) {
       [count(item.episodes, "episode"), count(item.wikis, "wiki"), item.role].join(" · "));
     const actions = element("div", "network-actions");
     row.append(name, info, actions);
+    const members = item.shared && item.role === "owner" && element("section", "network-members");
+    if (members) {
+      row.append(members);
+      showMembers(item, members);
+    }
     if (item.shared) {
       row.append(element("p", "network-note",
         "Members can read memories and saved transcripts here, including earlier conversations."));
@@ -78,7 +113,7 @@ if (currentNetwork) {
 
     if (!item.default) action("Make default", () => networks({ action: "default", id: item.id }));
     action(item.shared ? "Rename for me" : "Rename", button => {
-      const { form, input, save } = nameForm("New name for " + item.name, item.name, "Save", value => {
+      const { form, input, save } = editForm("New name for " + item.name, item.name, "Save", value => {
         if (value === item.name) return cancel(button)();
         networks({ action: "rename", id: item.id, name: value });
       }, cancel(button));
@@ -86,9 +121,30 @@ if (currentNetwork) {
       row.replaceChildren(form);
       input.select();
     });
+    if (item.role === "owner") {
+      action("Share", button => {
+        const { form, input, save } = editForm("Member email", "", "Add member", async email => {
+          save.disabled = true;
+          await networks({ action: "add", id: item.id, email });
+          save.disabled = false;
+        }, cancel(button), "email");
+        input.placeholder = "Email address";
+        save.classList.add("primary");
+        form.prepend(element("p", "", "Members get immediate access to all past and future memories and saved conversations. They can add memories and edit or delete wikis. No email will be sent."));
+        row.replaceChildren(name, info, form);
+        if (members) row.append(members);
+        input.focus();
+      });
+    } else {
+      action("Leave", () => {
+        if (confirm("Leave " + item.name + "? Your contributions will remain. Only the owner can add you back.")) {
+          networks({ action: "leave", id: item.id });
+        }
+      }).classList.add("danger");
+    }
     if (!item.default && item.role === "owner") {
       action("Delete", button => {
-        const { form, input, save } = nameForm("Type " + item.name + " to confirm", "", "Delete network", value => {
+        const { form, input, save } = editForm("Type " + item.name + " to confirm", "", "Delete network", value => {
           if (value === item.name) networks({ action: "delete", id: item.id, confirm: value });
         }, cancel(button));
         form.prepend(element("p", "", "This permanently deletes all memories and conversations in " + item.name + ". Type its name to confirm."));
@@ -107,12 +163,13 @@ if (currentNetwork) {
     error.textContent = "";
     try {
       if (change) {
-        const result = await fetch("/networks", {
+        const members = ["add", "remove", "leave"].includes(change.action);
+        const result = await fetch(members ? membersURL(change.id) : "/networks", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(change), redirect: "error",
         });
         if (!result.ok) throw new Error(await result.text() || "Could not update networks.");
-        if (change.action === "delete" && change.id === currentNetwork) return location.replace("/");
+        if (["delete", "leave"].includes(change.action) && change.id === currentNetwork) return location.replace("/");
         create.reset();
       }
       const result = await fetch("/networks", { redirect: "error" });
@@ -129,7 +186,7 @@ if (currentNetwork) {
         if (tag) link.append(element("small", "", tag));
         return link;
       }));
-      list.replaceChildren(...items.map(networkRow));
+      if (panel.open) list.replaceChildren(...items.map(networkRow));
     } catch (problem) {
       error.textContent = problem.message;
     }

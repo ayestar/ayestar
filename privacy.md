@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: December 15, 2026
+Last updated: December 22, 2026
 
 This Privacy Policy describes how David Mutascio, doing business as Ayestar ("Ayestar", "we", "us", or "our") collects, uses, and shares information when you use the Ayestar service, including our website, portal, MCP server, and plugins (together, the "Service").
 
@@ -45,6 +45,7 @@ We do not sell your personal information. We do not use your information for adv
 
 We share information only in the following circumstances:
 
+- **Shared networks.** An owner can add an existing account by verified email address. Members can read past and future memories and saved transcripts in that network and edit or delete wikis. We associate contributions with an account identifier. The owner can see members' email addresses. Leaving or being removed ends access and keeps earlier contributions in the network.
 - **Service providers.** We use third-party providers to operate the Service, including for authentication (WorkOS), AI processing used to organize and search your memories (such as OpenAI and Anthropic), and network delivery (Cloudflare). These providers process information on our behalf and only as needed to provide their services to us.
 - **Legal requirements.** We may disclose information if required by law, or if we believe in good faith that disclosure is necessary to comply with legal process, protect our rights, or protect the safety of any person.
 - **Business transfers.** If we are involved in a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction.

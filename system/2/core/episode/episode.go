@@ -9,6 +9,7 @@ import (
 
 type Episode struct {
 	ID             string    `json:"id"`
+	ContributorID  int64     `json:"contributor_id,omitempty" jsonschema:"Account that contributed the memory. The memory may describe someone else."`
 	Content        string    `json:"content"`
 	Citation       string    `json:"citation,omitempty" jsonschema:"Ready-to-use episode citation for a wiki footnote definition. Copy this value verbatim; the backend resolves it to the full episode ID when saving."`
 	RecordedAt     time.Time `json:"recorded_at"`

@@ -18,6 +18,16 @@ func Validate(id string) error {
 }
 
 type key struct{}
+type accountKey struct{}
+
+func WithAccount(ctx context.Context, id string, account int64) context.Context {
+	return context.WithValue(With(ctx, id), accountKey{}, account)
+}
+
+func Account(ctx context.Context) int64 {
+	id, _ := ctx.Value(accountKey{}).(int64)
+	return id
+}
 
 func With(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, key{}, id)

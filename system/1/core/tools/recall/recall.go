@@ -43,6 +43,7 @@ type Result struct {
 	Links          []wiki.Link       `json:"links,omitempty" jsonschema:"Outgoing wiki links from this passage."`
 	Citations      map[string]string `json:"citations,omitempty"`
 	ID             string            `json:"id,omitempty" jsonschema:"Original episode ID."`
+	ContributorID  int64             `json:"contributor_id,omitempty"`
 	RecordedAt     *time.Time        `json:"recorded_at,omitempty"`
 	ConversationID string            `json:"conversation_id,omitempty"`
 	CapturedAfter  string            `json:"captured_after,omitempty"`
@@ -152,7 +153,7 @@ func rankMatches(wikis []wiki.Match, episodes []episode.Match) []Result {
 		}
 	}
 	for i, e := range episodes {
-		hits = append(hits, Result{Type: "episode", ID: e.ID, RecordedAt: &e.RecordedAt,
+		hits = append(hits, Result{Type: "episode", ID: e.ID, ContributorID: e.ContributorID, RecordedAt: &e.RecordedAt,
 			Content: e.Content, ConversationID: e.ConversationID, CapturedAfter: e.CapturedAfter, storeOrder: i,
 			Match: Evidence{MatchedBy: e.MatchedBy, MatchedTerms: e.MatchedKeywords, KeywordScore: e.KeywordScore, SemanticSimilarity: e.SemanticSimilarity}})
 	}

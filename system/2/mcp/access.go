@@ -19,13 +19,13 @@ func scopedAccess(secret []byte, db *postgres.DB, next http.Handler) http.Handle
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		hasSecret := subtle.ConstantTimeCompare([]byte(bearer), secret) == 1
-		if r.URL.Path == "/accounts/networks" || (r.Method == http.MethodGet && r.URL.Path == "/accounts/token") {
+		if r.URL.Path == "/accounts/networks" || r.URL.Path == "/accounts/members" || (r.Method == http.MethodGet && r.URL.Path == "/accounts/token") {
 			subject := r.URL.Query().Get("subject")
 			if !hasSecret || subject == "" {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			if r.URL.Path == "/accounts/networks" {
+			if r.URL.Path != "/accounts/token" {
 				accounts.Serve(w, r, db, subject)
 				return
 			}
