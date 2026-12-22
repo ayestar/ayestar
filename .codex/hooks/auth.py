@@ -11,7 +11,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-DIRECTORY = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ayestar"
+# AYESTAR_CONFIG_DIR gives one machine separate logins, e.g. per Claude profile.
+DIRECTORY = Path(os.environ.get("AYESTAR_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ayestar")
 # Legacy hooks equate the existence of credentials.json with upload consent.
 LEGACY = DIRECTORY / "credentials.json"
 CREDENTIALS = DIRECTORY / "agent-login.json"

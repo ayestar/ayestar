@@ -40,8 +40,11 @@ def send(endpoint, payload, authorization):
     except HTTPError as error:
         if error.code in (404, 405):
             raise CaptureUnavailable() from error
+        if error.code == 401 and authorization:
+            # The login worked; the server refused this session's grant. Once the pin expires, a new grant is requested.
+            raise NotLoggedIn("Ayestar refused this conversation's network grant. Capture retries within 10 minutes; nothing is lost.") from error
         if error.code == 401:
-            raise NotLoggedIn() from error
+            raise NotLoggedIn("Ayestar capture needs a login. Run: npx ayestar login") from error
         raise
 
 
@@ -186,8 +189,8 @@ if __name__ == "__main__":
         capture(json.loads(hook), base, level)
     except CaptureUnavailable:
         sys.exit(0)  # The server has capture turned off. The cursor stays put.
-    except NotLoggedIn:
-        print("Ayestar capture needs a login. Run: npx ayestar login", file=sys.stderr)
+    except NotLoggedIn as error:
+        print(error, file=sys.stderr)
         sys.exit(1)  # The cursor stays put, so nothing is lost.
     except (OSError, ValueError, KeyError) as error:
         print("Ayestar conversation capture failed: " + str(error), file=sys.stderr)

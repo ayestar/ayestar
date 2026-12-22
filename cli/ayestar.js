@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 // Same rule as the hooks: the MCP URL without /mcp.
 const server = (process.env.AYESTAR_URL || "https://www.ayestar.com/mcp").replace(/\/+$/, "").replace(/\/mcp$/, "");
-const directory = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ayestar");
+const directory = process.env.AYESTAR_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ayestar");
 const credentials = join(directory, "agent-login.json");
 
 async function request(url, form) {

@@ -182,8 +182,12 @@ func withGrant(db *postgres.DB, next, fallback http.Handler) http.Handler {
 			return
 		}
 		id, err := db.GrantNetwork(r.Context(), bearer)
+		if errors.Is(err, postgres.ErrNoGrant) {
+			http.Error(w, err.Error(), 401)
+			return
+		}
 		if err != nil {
-			http.Error(w, "invalid or expired agent grant", 401)
+			http.Error(w, "could not check agent grant", 500)
 			return
 		}
 		if len(r.Header.Values("X-Ayestar-Network-ID")) != 1 || len(r.Header.Values("X-Ayestar-Network")) > 0 || r.Header.Get("X-Ayestar-Network-ID") != id {

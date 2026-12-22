@@ -55,7 +55,7 @@ def headers(session, discovery=False):
         # Two accounts can have access to the same network. A conversation
         # must still belong to its original login.
         if pin and pin.get("subject") != login.get("subject"):
-            raise ValueError("This conversation belongs to another Ayestar account")
+            raise ValueError("This conversation started under another Ayestar account. Start a new conversation or log back in to that account.")
         selector = {}
         if pin:
             selector["X-Ayestar-Network-ID"] = pin["network"]

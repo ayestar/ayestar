@@ -27,6 +27,7 @@ var (
 	ErrNotOwner        = errors.New("only the owner can delete a network")
 	ErrDefaultInUse    = errors.New("another account uses this network as its default")
 	ErrNoNetwork       = errors.New("network unavailable for this account")
+	ErrNoGrant         = errors.New("invalid or expired agent grant")
 	ErrNetworkName     = errors.New("use 1-64 letters, digits, dots, underscores or hyphens, starting with a letter or digit")
 	ErrNetworkConflict = errors.New("network name already in use")
 	ErrDefaultNetwork  = errors.New("choose another default before deleting this network")
@@ -167,5 +168,8 @@ func (db *DB) GrantNetwork(ctx context.Context, token string) (string, error) {
 	digest := sha256.Sum256([]byte(token))
 	var id string
 	err := db.pool.QueryRow(ctx, "SELECT n.network_id FROM agent_grants g JOIN account_networks n ON n.id=g.membership_id WHERE g.digest=$1 AND g.expires_at>now()", digest[:]).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNoGrant
+	}
 	return id, err
 }

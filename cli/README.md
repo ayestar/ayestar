@@ -62,10 +62,12 @@ last upload per app. It exits 0 when capture is on and 1 otherwise.
 
 ## Local files and self-hosting
 
-Under `~/.config/ayestar/` or `$XDG_CONFIG_HOME/ayestar/`, `agent-login.json`
+Under `~/.config/ayestar/`, `$XDG_CONFIG_HOME/ayestar/` or `$AYESTAR_CONFIG_DIR`, `agent-login.json`
 holds the shared credentials,
 `bin/` holds the Codex adapter, and `sessions/`
 holds pins and short-lived network grants. Keep this directory private.
+To keep two accounts logged in at once, give each its own
+`AYESTAR_CONFIG_DIR`, for example one per Claude profile.
 `npx ayestar logout` removes the local login and attempts refresh-token
 revocation. Already issued network grants expire within ten minutes.
 

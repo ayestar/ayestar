@@ -7,10 +7,11 @@
       "command": "sh",
       "args": [
         "-c",
-        "exec python3 -B \"${XDG_CONFIG_HOME:-$HOME/.config}/ayestar/bin/agent.py\""
+        "exec python3 -B \"${AYESTAR_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/ayestar}/bin/agent.py\""
       ],
       "env_vars": [
         "AYESTAR_NETWORK",
+        "AYESTAR_CONFIG_DIR",
         "AYESTAR_URL",
         "XDG_CONFIG_HOME"
       ]
