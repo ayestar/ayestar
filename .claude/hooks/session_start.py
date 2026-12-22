@@ -4,7 +4,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import auth  # noqa: E402
+import agent  # noqa: E402
 
 
 root = Path(__file__).resolve().parents[1]
@@ -17,6 +17,8 @@ output = {
         "additionalContext": body.strip(),
     }
 }
-if auth.expired(auth.server(root)):
-    output["systemMessage"] = "Ayestar capture is paused because your login expired. Run: npx ayestar login"
+try:
+    agent.headers(json.load(sys.stdin)["session_id"])
+except (OSError, ValueError, KeyError) as error:
+    output["systemMessage"] = "Ayestar unavailable. " + str(error)
 print(json.dumps(output))

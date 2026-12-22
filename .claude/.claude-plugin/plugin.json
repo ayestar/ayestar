@@ -1,6 +1,6 @@
 {
   "name": "ayestar",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "license": "Apache-2.0",
   "author": { "name": "David Mutascio", "email": "david@ayestar.com", "url": "https://www.ayestar.com" },
   "homepage": "https://www.ayestar.com",
@@ -12,8 +12,8 @@
   "userConfig": {
     "capture": {
       "type": "boolean",
-      "title": "Save conversation transcripts",
-      "description": "Off by default. When on, your messages and Claude's replies are sent to your Ayestar server so memories can cite and search the original conversation. Tool output, images and files are left out, long tool inputs are shortened, and likely secrets are removed on this computer before upload. Set AYESTAR_CAPTURE=off in a project's environment to exclude that project.",
+      "title": "Save transcripts on a local server without login",
+      "description": "Hosted users run npx ayestar capture on instead. Off by default. When on, your messages and Claude's replies are sent to your Ayestar server so memories can cite and search the original conversation. Tool output, images and files are left out, long tool inputs are shortened, and likely secrets are removed on this computer before upload. Set AYESTAR_CAPTURE=off in a project's environment to exclude that project.",
       "default": false
     },
     "capture_tool_output": {

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { WorkOS } from "@workos-inc/node";
-import { renderActivity, renderEpisodes, renderPage, wikiSearchHit } from "./render.js";
+import { scopePage, renderActivity, renderEpisodes, renderPage, wikiSearchHit } from "./render.js";
 import { episodeQuery } from "./episodes.js";
 
 const host = process.env.PORTAL_HOST || "0.0.0.0";
@@ -56,15 +56,34 @@ async function signedIn(request) {
   return { user: refreshed.user, setCookie: cookie(sessionCookie, refreshed.sealedSession, 30 * 86400) };
 }
 
-// System2 issues a short-lived token for the user's own network.
-async function networkToken(user) {
-  const url = new URL("accounts/token", system2.replace(/\/$/, ""));
+// Only the authenticated portal session supplies the subject.
+async function accountRequest(user, route, id, body) {
+  const url = new URL("accounts/" + route, system2.replace(/\/$/, ""));
   url.searchParams.set("subject", user.id);
-  const response = await fetch(url, { headers: { Authorization: "Bearer " + login.secret }, signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error("System2 returned " + response.status + " for the account");
-  return (await response.json()).token;
+  if (id) url.searchParams.set("id", id);
+  return fetch(url, {
+    method: body === undefined ? "GET" : "POST", body,
+    headers: { Authorization: "Bearer " + login.secret, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(5000), redirect: "error",
+  });
 }
 
+async function manageNetworks(request, response, user) {
+  let body;
+  if (request.method === "POST") {
+    body = "";
+    request.setEncoding("utf8");
+    for await (const part of request) {
+      body += part;
+      if (body.length > 4096) return response.writeHead(413).end();
+    }
+  }
+  const result = await accountRequest(user, "networks", "", body);
+  response.writeHead(result.status, {
+    "Content-Type": result.ok ? "application/json" : "text/plain; charset=utf-8",
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+  }).end(await result.text());
+}
 async function handleLogin(request, response, pathname, query) {
   if (pathname === "/login") {
     const state = randomBytes(16).toString("hex");
@@ -226,10 +245,15 @@ async function updateWiki(request, response, id, token) {
 }
 
 const server = createServer(async (request, response) => {
-  const { pathname, searchParams } = new URL(request.url, "http://localhost");
+  const url = new URL(request.url, "http://localhost");
+  const scope = login && /^\/n\/([A-Za-z0-9_.-]+)(?=\/)/.exec(url.pathname);
+  const pathname = scope ? url.pathname.slice(scope[0].length) : url.pathname;
+  const searchParams = url.searchParams;
+  const managing = login && pathname === "/networks";
+  const changing = managing && request.method === "POST";
   const route = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]{0,159})$/.exec(pathname);
   const editing = route && ["PUT", "DELETE"].includes(request.method);
-  if (editing) {
+  if (editing || changing) {
     const origin = login ? login.url : "http://" + request.headers.host;
     if (request.headers.origin !== origin || request.headers["content-type"]?.split(";")[0] !== "application/json") {
       response.writeHead(403).end();
@@ -244,7 +268,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(200, { "Content-Type": asset[0] }).end(asset[1]);
     return;
   }
-  let token;
+  let token, network;
   if (login) {
     if (await handleLogin(request, response, pathname, searchParams)) return;
     const visitor = await signedIn(request).catch(error => {
@@ -252,7 +276,7 @@ const server = createServer(async (request, response) => {
       return null;
     });
     if (!visitor) {
-      if (editing) {
+      if (editing || changing) {
         response.writeHead(401).end();
         return;
       }
@@ -261,7 +285,14 @@ const server = createServer(async (request, response) => {
     }
     if (visitor.setCookie) response.setHeader("Set-Cookie", visitor.setCookie);
     try {
-      token = await networkToken(visitor.user);
+      if (managing) return await manageNetworks(request, response, visitor.user);
+      const result = await accountRequest(visitor.user, "token", scope?.[1]);
+      if (result.status === 404) return response.writeHead(404).end("Network unavailable.");
+      if (!result.ok) throw new Error("Could not resolve network");
+      ({ token, network } = await result.json());
+      if (!token || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(network) || (scope && network !== scope[1])) {
+        throw new Error("Invalid network response");
+      }
     } catch (error) {
       console.error("Account request failed:", error.message);
       response.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end("Could not load your account.");
@@ -275,6 +306,7 @@ const server = createServer(async (request, response) => {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   };
+  const page = (status, html) => response.writeHead(status, headers).end(scopePage(html, network));
   const citation = /^\/wikis\/([A-Za-z0-9][A-Za-z0-9_-]*)\/episodes\/([A-Za-z0-9_-]+)$/.exec(pathname);
   if (citation) {
     const episodeHeaders = { ...headers, "X-Content-Type-Options": "nosniff", Vary: "Accept" };
@@ -329,12 +361,12 @@ const server = createServer(async (request, response) => {
         result = await callSystem2("read_episodes", args, token);
       }
       if (!Array.isArray(result.episodes)) throw new Error("Invalid episode list");
-      response.writeHead(200, headers).end(renderEpisodes(searchParams, result));
+      page(200, renderEpisodes(searchParams, result));
     } catch (error) {
       const problem = error instanceof RangeError ? error.message :
         error instanceof ToolError && error.message.includes("ambiguous episode reference")
           ? "That prefix matches multiple episodes. Use a longer ID." : "";
-      response.writeHead(problem ? 400 : 503, headers).end(renderEpisodes(searchParams, null,
+      page(problem ? 400 : 503, renderEpisodes(searchParams, null,
         problem || "Episodes couldn’t load. Try the search again."));
     }
     return;
@@ -346,10 +378,10 @@ const server = createServer(async (request, response) => {
       if (!result.ok) throw new Error("System2 returned " + result.status);
       const events = await result.json();
       if (!Array.isArray(events)) throw new Error("Invalid activity response");
-      response.writeHead(200, headers).end(renderActivity(events));
+      page(200, renderActivity(events));
     } catch (error) {
       console.error("Activity request failed:", error.message);
-      response.writeHead(503, headers).end(renderActivity([], "Activity couldn’t load. Try reloading the page."));
+      page(503, renderActivity([], "Activity couldn’t load. Try reloading the page."));
     }
     return;
   }
@@ -363,10 +395,10 @@ const server = createServer(async (request, response) => {
     const selected = route ? wikis.find(wiki => wiki.id === route[1]) : wikis[0];
     const missing = Boolean(route && !selected);
     const html = renderPage(wikis, selected, missing);
-    response.writeHead(missing ? 404 : 200, headers).end(html);
+    page(missing ? 404 : 200, html);
   } catch (error) {
     console.error("Portal request failed:", error.message);
-    response.writeHead(503, headers).end(renderPage([], undefined, false, "Try reloading the page. If it keeps happening, we’re probably already on it."));
+    page(503, renderPage([], undefined, false, "Try reloading the page. If it keeps happening, we’re probably already on it."));
   }
 });
 

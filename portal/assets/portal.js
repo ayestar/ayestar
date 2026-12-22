@@ -1,3 +1,157 @@
+// Each tab carries the immutable network ID in its links and form actions.
+const networkButton = document.querySelector("#network-button");
+const currentNetwork = document.body.dataset.network;
+const networkPath = currentNetwork ? "/n/" + currentNetwork : "";
+if (currentNetwork) {
+  const panel = document.querySelector("#networks");
+  const list = document.querySelector("#network-list");
+  const error = document.querySelector("#network-error");
+  const create = document.querySelector("#create-network");
+  const menu = document.querySelector("#network-menu");
+  const links = document.querySelector("#network-links");
+
+  function element(tag, className, text = "") {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+
+  function networkLink(item) {
+    const link = element("a", "network-link", item.name);
+    link.href = "/n/" + encodeURIComponent(item.id) + "/";
+    if (item.id === currentNetwork) link.setAttribute("aria-current", "page");
+    return link;
+  }
+
+  // Rename and delete both edit a name inside the network's row.
+  function nameForm(label, value, title, submit, cancel) {
+    const form = element("form", "network-edit");
+    const fields = element("div", "network-fields");
+    const input = create.elements.namedItem("name").cloneNode();
+    input.removeAttribute("id");
+    input.placeholder = "";
+    input.value = value;
+    input.setAttribute("aria-label", label);
+    const save = element("button", "button", title);
+    const back = element("button", "button", "Cancel");
+    back.type = "button";
+    back.onclick = cancel;
+    form.onsubmit = event => {
+      event.preventDefault();
+      submit(input.value);
+    };
+    fields.append(input, save, back);
+    form.append(fields);
+    return { form, input, save };
+  }
+
+  function networkRow(item) {
+    const row = element("section", "network-row");
+    const name = element("div", "network-name");
+    name.append(networkLink(item));
+    if (item.default) name.append(element("span", "status", "Default"));
+    if (item.shared) name.append(element("span", "status", "Shared"));
+    const count = (total, noun) => total + " " + noun + (total === 1 ? "" : "s");
+    const info = element("p", "network-info",
+      [count(item.episodes, "episode"), count(item.wikis, "wiki"), item.role].join(" · "));
+    const actions = element("div", "network-actions");
+    row.append(name, info, actions);
+    if (item.shared) {
+      row.append(element("p", "network-note",
+        "Members can read memories and saved transcripts here, including earlier conversations."));
+    }
+    const content = [...row.children];
+    const action = (title, run) => {
+      const button = element("button", "quiet", title);
+      button.type = "button";
+      button.onclick = () => run(button);
+      actions.append(button);
+      return button;
+    };
+    const cancel = button => () => {
+      error.textContent = "";
+      actions.hidden = false;
+      row.replaceChildren(...content);
+      button.focus();
+    };
+
+    if (!item.default) action("Make default", () => networks({ action: "default", id: item.id }));
+    action(item.shared ? "Rename for me" : "Rename", button => {
+      const { form, input, save } = nameForm("New name for " + item.name, item.name, "Save", value => {
+        if (value === item.name) return cancel(button)();
+        networks({ action: "rename", id: item.id, name: value });
+      }, cancel(button));
+      save.classList.add("primary");
+      row.replaceChildren(form);
+      input.select();
+    });
+    if (!item.default && item.role === "owner") {
+      action("Delete", button => {
+        const { form, input, save } = nameForm("Type " + item.name + " to confirm", "", "Delete network", value => {
+          if (value === item.name) networks({ action: "delete", id: item.id, confirm: value });
+        }, cancel(button));
+        form.prepend(element("p", "", "This permanently deletes all memories and conversations in " + item.name + ". Type its name to confirm."));
+        save.classList.add("danger");
+        save.disabled = true;
+        input.oninput = () => { save.disabled = input.value !== item.name; };
+        actions.hidden = true;
+        row.append(form);
+        input.focus();
+      }).classList.add("danger");
+    }
+    return row;
+  }
+
+  async function networks(change) {
+    error.textContent = "";
+    try {
+      if (change) {
+        const result = await fetch("/networks", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(change), redirect: "error",
+        });
+        if (!result.ok) throw new Error(await result.text() || "Could not update networks.");
+        if (change.action === "delete" && change.id === currentNetwork) return location.replace("/");
+        create.reset();
+      }
+      const result = await fetch("/networks", { redirect: "error" });
+      if (!result.ok) throw new Error("Could not load networks.");
+      const items = await result.json();
+      const current = items.find(item => item.id === currentNetwork);
+      if (current) {
+        document.querySelector("#network-current").textContent = current.name;
+        networkButton.setAttribute("aria-label", "Network: " + current.name);
+      }
+      links.replaceChildren(...items.map(item => {
+        const link = networkLink(item);
+        const tag = [item.default && "default", item.shared && "shared"].filter(Boolean).join(" · ");
+        if (tag) link.append(element("small", "", tag));
+        return link;
+      }));
+      list.replaceChildren(...items.map(networkRow));
+    } catch (problem) {
+      error.textContent = problem.message;
+    }
+  }
+  networkButton.hidden = false;
+  menu.addEventListener("beforetoggle", () => {
+    const button = networkButton.getBoundingClientRect();
+    menu.style.top = button.bottom + 8 + "px";
+    menu.style.left = button.left + "px";
+  });
+  document.querySelector("#manage-networks").onclick = () => {
+    menu.hidePopover();
+    panel.showModal();
+    networks();
+  };
+  create.onsubmit = event => {
+    event.preventDefault();
+    networks({ action: "create", name: create.elements.namedItem("name").value });
+  };
+  networks();
+}
+
 const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 
 function viewerTime(value) {
@@ -63,7 +217,7 @@ if (editor) {
       if (response.status === 401) throw new Error("Sign in again to delete this wiki.");
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      location.replace("/");
+      location.replace(networkPath + "/");
     } catch (error) {
       deleteError.textContent = error.message || "Couldn’t confirm deletion. Reload to check the wiki.";
       deleteError.hidden = false;
@@ -129,7 +283,7 @@ if (search) {
   const clearFilters = document.querySelector(".episode-filters a");
   clearFilters.addEventListener("click", () => {
     const query = input.value.trim();
-    clearFilters.href = query ? "/episodes?q=" + encodeURIComponent(query) : "/episodes";
+    clearFilters.href = networkPath + (query ? "/episodes?q=" + encodeURIComponent(query) : "/episodes");
   });
   search.addEventListener("formdata", ({ formData }) => {
     for (const key of ["from", "to"]) {
@@ -155,7 +309,7 @@ if (filter) {
   function resultRow(hit) {
     const row = document.createElement("li");
     const link = document.createElement("a");
-    link.href = hit.href;
+    link.href = networkPath + hit.href;
     if (hit.id === current) link.setAttribute("aria-current", "page");
     for (const [name, value] of [["title", hit.title], ["section", hit.label], ["excerpt", hit.excerpt]]) {
       if (!value) continue;
@@ -171,7 +325,7 @@ if (filter) {
   async function searchPages(query, signal) {
     timer = undefined;
     try {
-      const response = await fetch("/wiki-search?q=" + encodeURIComponent(query), { signal });
+      const response = await fetch(networkPath + "/wiki-search?q=" + encodeURIComponent(query), { signal });
       if (!response.ok) throw new Error("Wiki search failed");
       const result = await response.json();
       if (signal.aborted) return;
@@ -297,7 +451,7 @@ function showEpisode(episode) {
   }
   episodeMetadata.hidden = !episodeMetadata.childElementCount;
   conversationLink.hidden = !episode.conversation_id;
-  if (episode.conversation_id) conversationLink.href = "/episodes?conversation=" + encodeURIComponent(episode.conversation_id);
+  if (episode.conversation_id) conversationLink.href = networkPath + "/episodes?conversation=" + encodeURIComponent(episode.conversation_id);
   copyCitation.hidden = !episode.citation || !navigator.clipboard;
   copyCitation.dataset.citation = episode.citation || "";
   copyCitation.textContent = "Copy citation";

@@ -16,7 +16,7 @@ keep the copyright to your contribution.
 
 - Keep changes small and focused. One change per pull request.
 - Explain what the change does and why.
-- Run `go vet ./...` in each Go module you touched, and its tests.
+- Run `go vet ./...` in each Go module you touched.
 
 ## Reporting security issues
 

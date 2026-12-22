@@ -386,3 +386,13 @@ export function renderActivity(events, problem) {
     article: '<section class="activity"><h1>Activity</h1>' + body + "</section>",
   });
 }
+
+// Scope navigation, source links and editor/search form actions together.
+// Markdown text is escaped before this point. Assets and sign-in stay global.
+export function scopePage(html, id) {
+  if (!id) return html;
+  return html.replace("<body>", '<body data-network="' + escape(id) + '">')
+    .replace(/(<(?:a|form) [^>]*?>)/g, tag => tag.replace(
+      / (href|action|data-episode-url)="\/(?=(?:wikis\/|episodes\b|activity\b|"))/g,
+      ' $1="/n/' + encodeURIComponent(id) + '/'));
+}

@@ -1,9 +1,12 @@
 {
   "mcpServers": {
     "ayestar": {
-      "type": "http",
-      "url": "${AYESTAR_URL:-https://www.ayestar.com/mcp}",
-      "alwaysLoad": true
+      "alwaysLoad": true,
+      "command": "python3",
+      "args": [
+        "-B",
+        "${CLAUDE_PLUGIN_ROOT}/hooks/agent.py"
+      ]
     }
   }
 }

@@ -24,6 +24,7 @@ services:
     environment:
       WORKOS_ISSUER: ${WORKOS_ISSUER:-}
       MEM_MCP_RESOURCE: ${MEM_MCP_RESOURCE:-}
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-}
       AYESTAR_CLI_CLIENT_ID: ${AYESTAR_CLI_CLIENT_ID:-}
       DATABASE_URL: postgres://mem:mem@postgres:5432/mem?sslmode=disable
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

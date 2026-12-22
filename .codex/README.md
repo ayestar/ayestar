@@ -1,7 +1,7 @@
 # Ayestar
 
 Codex plugin with the memory skill, session-start hook, and local MCP connection.
-The MCP server must be running at `http://127.0.0.1:8080/mcp`.
+For a local single-network server, run `npx ayestar setup` once and set `AYESTAR_URL` to its MCP URL.
 
 The hook loads the bundled skill on startup, resume, clear, fork, and compaction.
 Review/trust it once in `/hooks` after installing or changing the hook.
@@ -44,20 +44,32 @@ The transcript parser is Codex-specific and may need updating when Codex changes
 its transcript format. After source changes, restart the MCP server, refresh the
 plugin, and review the updated capture hooks in `/hooks` before using them.
 
+## Account and network
+
+Run `npx ayestar login` once for both local plugins. This installs the Codex
+adapter and signs in without enabling capture. Requires Node 18+ and Python
+3.9+ on macOS or Linux. Keep the plugin hooks enabled for conversation routing.
+
+Create a network in the portal or with `npx ayestar network create work`.
+Run `npx ayestar network list` to see your networks. Set the default in the
+portal or with `npx ayestar network default work`. To override the default
+for a new session, run `AYESTAR_NETWORK=work codex`.
+Members of a shared network can read saved conversations there. A resumed conversation keeps its original network on this computer.
+
 ## Conversation capture (optional, off by default)
 
 Memory works without capture: the agent saves short notes with `remember` and
 finds them with `recall`. Capture adds the original conversation behind those
 notes, so `get_conversation` can show exactly what was said.
 
-**Turn it on** by logging in once, in a terminal:
+Choose a setting for both plugins after login.
 
 ```sh
-npx ayestar login    # turns capture on
-npx ayestar logout   # turns it off and revokes the login
+npx ayestar capture on
+npx ayestar capture off
 ```
 
-The login is saved in `~/.config/ayestar/credentials.json` and shared with the
+The login is saved in `~/.config/ayestar/agent-login.json` and shared with the
 Claude Code plugin. If it expires, Codex says so after your first message.
 
 - A self-hosted server without login can use `AYESTAR_CAPTURE=conversation`
@@ -84,4 +96,4 @@ formats, not every secret.
 is read and nothing is sent. Capture is decided on each user's computer, so one
 Ayestar server serves users with and without it.
 
-**Where it goes**: the Ayestar server in this plugin's `.mcp.json`.
+**Where it goes**: the hosted Ayestar server by default. Set `AYESTAR_URL` to your self-hosted MCP URL to use it instead.

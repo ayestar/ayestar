@@ -1,15 +1,17 @@
 {
   "name": "ayestar",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "license": "Apache-2.0",
-  "description": "Log this computer in to Ayestar (https://www.ayestar.com) so local harnesses can save your conversation context.",
+  "description": "Sign in to Ayestar, manage memory networks and configure optional transcript capture.",
   "homepage": "https://www.ayestar.com",
   "type": "module",
   "bin": {
     "ayestar": "ayestar.js"
   },
   "files": [
-    "ayestar.js"
+    "ayestar.js",
+    "auth.py",
+    "agent.py"
   ],
   "engines": {
     "node": ">=18"

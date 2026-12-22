@@ -25,6 +25,10 @@ func (db *DB) AccountNetwork(ctx context.Context, subject string) (string, error
 		if err == nil && tag.RowsAffected() == 0 {
 			return errAccountExists // Roll back the unused network.
 		}
+		if err == nil {
+			_, err = tx.Exec(ctx, `INSERT INTO account_networks (network_id,account_id,role,name)
+				SELECT default_network,id,'owner','main' FROM mem_accounts WHERE subject=$1`, subject)
+		}
 		return err
 	})
 	if errors.Is(err, errAccountExists) {

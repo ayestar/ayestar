@@ -5,9 +5,10 @@ import os
 from pathlib import Path
 import sys
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent  # noqa: E402
 import auth  # noqa: E402
 import privacy  # noqa: E402
 
@@ -28,14 +29,13 @@ class NotLoggedIn(Exception):
     """The server requires a login. Nothing was stored."""
 
 
-def send(endpoint, payload, token):
+def send(endpoint, payload, authorization):
     # Cloudflare refuses urllib's default User-Agent (error 1010).
     headers = {"Content-Type": "application/json", "User-Agent": "ayestar-capture"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
+    headers.update(authorization)
     request = Request(endpoint, json.dumps(payload).encode(), headers=headers, method="POST")
     try:
-        with urlopen(request, timeout=3) as response:
+        with auth.open_request(request, timeout=3) as response:
             response.read()
     except HTTPError as error:
         if error.code in (404, 405):
@@ -112,7 +112,7 @@ def capture(hook, base, level=privacy.CONVERSATION):
         conversation_id += "-" + transcript.stem
 
     endpoint = base + "/capture"
-    token = auth.access_token(base)  # None for a server without login.
+    authorization = agent.headers(hook["session_id"])
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     state_dir = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or config_dir) / "ayestar-capture"
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -136,11 +136,11 @@ def capture(hook, base, level=privacy.CONVERSATION):
                 if end == offset:
                     return
                 if messages:
-                    send(endpoint, {"conversation_id": conversation_id, "messages": messages}, token)
+                    send(endpoint, {"conversation_id": conversation_id, "messages": messages}, authorization)
                     messages.clear()
                 for link in links:
                     try:
-                        send(endpoint, {"conversation_id": conversation_id, "messages": [], **link}, token)
+                        send(endpoint, {"conversation_id": conversation_id, "messages": [], **link}, authorization)
                     except HTTPError:
                         pass  # The server refused this link, e.g. the note is in another account. Retrying can't fix it.
                 links.clear()
@@ -178,8 +178,9 @@ def capture(hook, base, level=privacy.CONVERSATION):
 if __name__ == "__main__":
     hook = sys.stdin.read()
     try:
-        base = auth.server(ROOT)
-        level = privacy.capture_level(logged_in=auth.logged_in(base))
+        base = agent.BASE
+        login = auth.saved(base)
+        level = privacy.capture_level(enabled=login.get("capture") is True if login or base == agent.HOSTED else None)
         if level == privacy.OFF:
             sys.exit(0)  # Not opted in: the transcript is never opened.
         capture(json.loads(hook), base, level)

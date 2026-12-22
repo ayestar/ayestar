@@ -1,66 +1,77 @@
 # Ayestar CLI
 
-The command line for [Ayestar](https://www.ayestar.com), a memory shared across Claude Code, Codex, claude.ai, ChatGPT, and anything else that speaks MCP.
+Claude Code and Codex CLI share one Ayestar login per computer. Requires Node
+18+ and Python 3.9+ on macOS or Linux. Install the local plugins first.
 
-It logs this computer in so the Claude Code and Codex plugins can save your conversation transcripts. Memories can then cite the conversation they came from.
-
-Requires Node 18 or newer. Nothing to install: `npx` runs it.
-
-
-## Commands
-
-### `npx ayestar login`
-
-Prints a link and a code. Open the link, check that the page shows the same code, and approve.
-Once you're logged in, Claude Code and Codex save your conversations to Ayestar.
-
-### `npx ayestar status`
-
-Shows whether capture is on and when it last worked.
-
-```
-Server      https://www.ayestar.com (reachable)
-Login       logged in as you@example.com
-Capture     on
-Last saved  Claude Code  4 minutes ago
-            Codex        3 days ago
+```sh
+npx ayestar login
+npx ayestar network list
+npx ayestar network create work
+AYESTAR_NETWORK=work claude
+AYESTAR_NETWORK=work codex
 ```
 
-- `Login` is `not logged in`, `login expired`, or `logged in`. Logins made before version 0.1.2 don't show the email until you log in again.
-- `Capture` is `on`, `off`, or `paused`. Paused means the login expired; run `npx ayestar login` again.
-- `Last saved` is the last time the server accepted part of a transcript from that app. `never` means nothing has been saved from this computer yet.
+Open the link, verify the code and approve. Login also installs the local
+Codex adapter. On upgrade, refresh both plugins, review their hooks, and run
+login again. Remove duplicate manually configured Ayestar MCP servers to
+avoid a second connection using a different login.
 
-Exits 0 when capture is on and 1 otherwise, so scripts can check it.
+## Networks
 
-### `npx ayestar logout`
+Use the portal network menu or these commands.
 
-Revokes the login and removes it from this computer. Capture stops.
+```sh
+npx ayestar network list
+npx ayestar network create personal
+npx ayestar network rename personal home
+npx ayestar network default home
+npx ayestar network delete work --confirm work
+```
 
+Deletion permanently removes the network and its data. Choose another default
+before deleting the current default. Names are case sensitive and contain up
+to 64 letters, digits, dots, hyphens or underscores, starting with an ASCII
+letter or digit.
 
-## Turning capture off without logging out
+`network list` shows your role, episode and wiki counts, and which network
+is the default. The CLI and portal set the same default for ChatGPT, Claude.ai,
+Claude Code and Codex. Use `AYESTAR_NETWORK=work` to override it for a new
+coding session. The list marks that network with `shell`.
 
-Set `AYESTAR_CAPTURE` in the shell you start Claude Code or Codex from. It overrides the login.
+The plugins save the network ID and account for each conversation on this
+computer. Resuming keeps that ID across renames and default changes. A conflicting selection,
+deleted network or different account blocks access. Conversations started
+before upgrade have no local pin. Resume those on their original network.
 
-- `off`: nothing is saved.
-- `on` or `conversation`: messages are saved. Tool output and attachments are left out, and long tool inputs are cut short.
-- `full`: tool output and attachments are saved too.
+## Optional conversation capture
 
-`npx ayestar status` shows the value set in the shell you run it from.
+Shared networks follow the same capture settings as private ones. Members
+can read existing memories and saved transcripts. To keep transcripts out of a
+particular session, launch with `AYESTAR_CAPTURE=off`.
 
+Login leaves capture off. Use `npx ayestar capture on` to enable it for both
+plugins or `npx ayestar capture off` to disable it. Enabling capture can
+upload earlier messages in an active conversation. Start a fresh conversation
+to avoid that. Likely credentials are redacted locally. See the
+[privacy notice](https://github.com/ayestar/ayestar/blob/main/privacy.md).
 
-## Privacy
+`AYESTAR_CAPTURE` overrides the saved setting for the process. Use `off`,
+`conversation` (messages), or `full` (also tool output and attachments).
+`npx ayestar status` reports the login, shell selection, capture setting and
+last upload per app. It exits 0 when capture is on and 1 otherwise.
 
-Capture is off until you log in. Likely secrets, such as API keys and tokens, are removed on your computer before anything is sent.
-Details are in [privacy.md](https://github.com/ayestar/ayestar/blob/main/privacy.md).
+## Local files and self-hosting
 
+Under `~/.config/ayestar/` or `$XDG_CONFIG_HOME/ayestar/`, `agent-login.json`
+holds the shared credentials,
+`bin/` holds the Codex adapter, and `sessions/`
+holds pins and short-lived network grants. Keep this directory private.
+`npx ayestar logout` removes the local login and attempts refresh-token
+revocation. Already issued network grants expire within ten minutes.
 
-## Files
+Set `AYESTAR_URL` to the server's MCP URL in the same environment as the
+CLI and agents. For a single-network server without authentication, run
+`npx ayestar setup` to install the Codex adapter without signing in and
+leave `AYESTAR_NETWORK` unset.
 
-The login is saved to `~/.config/ayestar/credentials.json` (or `$XDG_CONFIG_HOME/ayestar/`), readable only by you.
-
-Set `AYESTAR_URL` to use a self-hosted server instead of ayestar.com.
-
-
-## License
-
-[Apache-2.0](LICENSE). Source at [github.com/ayestar/ayestar](https://github.com/ayestar/ayestar).
+[Apache-2.0](LICENSE)

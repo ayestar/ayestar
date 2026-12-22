@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
+	"mem/system/2/core/accounts"
 	"mem/system/2/core/network"
 	"mem/system/2/core/store/postgres"
 
@@ -46,7 +48,11 @@ func hostedConfig(ctx context.Context) (*workOS, error) {
 	verifier := oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: resource, SupportedSigningAlgs: []string{oidc.RS256}})
 	hosted := &workOS{issuer: issuer, resource: resource, verify: accessTokenVerifier(verifier)}
 	if hosted.cliClient = os.Getenv("AYESTAR_CLI_CLIENT_ID"); hosted.cliClient != "" {
-		cli := oidc.NewVerifier(issuer, keys, &oidc.Config{SkipClientIDCheck: true, SupportedSigningAlgs: []string{oidc.RS256}})
+		audience := os.Getenv("WORKOS_CLIENT_ID")
+		if audience == "" {
+			return nil, errors.New("AYESTAR_CLI_CLIENT_ID requires the WorkOS environment WORKOS_CLIENT_ID")
+		}
+		cli := oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{oidc.RS256}})
 		hosted.verifyCLI = cliTokenVerifier(cli, hosted.cliClient)
 	}
 	return hosted, nil
@@ -78,9 +84,11 @@ func cliTokenVerifier(v *oidc.IDTokenVerifier, clientID string) auth.TokenVerifi
 			return nil, auth.ErrInvalidToken
 		}
 		var claims struct {
-			Client string `json:"client_id"`
+			Client  string `json:"client_id"`
+			Consent string `json:"sid"`
+			Profile string `json:"sub_profile"`
 		}
-		if t.Claims(&claims) != nil || t.Subject == "" || claims.Client != clientID {
+		if t.Claims(&claims) != nil || t.Subject == "" || claims.Client != clientID || claims.Consent == "" || claims.Profile == "ai_agent" {
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{UserID: t.Subject, Expiration: t.Expiry}, nil
@@ -90,12 +98,16 @@ func cliTokenVerifier(v *oidc.IDTokenVerifier, clientID string) auth.TokenVerifi
 func inAccountNetwork(db *postgres.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		token := auth.TokenInfoFromContext(r.Context())
-		id, err := db.AccountNetwork(r.Context(), token.UserID)
-		if err != nil {
-			http.Error(out, "account storage unavailable", http.StatusServiceUnavailable)
+		name, ok := selector(out, r)
+		if !ok {
 			return
 		}
-		next.ServeHTTP(out, r.WithContext(network.With(r.Context(), id)))
+		member, err := db.ResolveNetwork(r.Context(), token.UserID, name, r.Header.Get("X-Ayestar-Network-ID"))
+		if err != nil {
+			accounts.Error(out, err)
+			return
+		}
+		next.ServeHTTP(out, r.WithContext(network.With(r.Context(), member.Network)))
 	})
 }
 
@@ -107,16 +119,79 @@ func (w *workOS) handler(db *postgres.DB, mcpHandler, captureHandler http.Handle
 	mux := http.NewServeMux()
 	mux.Handle(metadata, discovery)
 	mux.Handle(metadata+"/mcp", discovery)
-	mux.Handle("/mcp", require(inAccountNetwork(db, mcpHandler)))
+	mux.Handle("/mcp", withGrant(db, mcpHandler, require(inAccountNetwork(db, mcpHandler))))
 	if w.cliClient != "" {
 		login, _ := json.Marshal(map[string]string{"issuer": w.issuer, "client_id": w.cliClient})
 		mux.HandleFunc("GET /.well-known/ayestar-cli", func(out http.ResponseWriter, _ *http.Request) {
 			out.Header().Set("Content-Type", "application/json")
 			out.Write(login)
 		})
-		mux.Handle("POST /capture", auth.RequireBearerToken(w.verifyCLI, nil)(inAccountNetwork(db, captureHandler)))
+		cli := auth.RequireBearerToken(w.verifyCLI, nil)
+		mux.Handle("/cli/networks", cli(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+			accounts.Serve(out, r, db, auth.TokenInfoFromContext(r.Context()).UserID)
+		})))
+		mux.Handle("POST /cli/grant", cli(grantHandler(db)))
+		mux.Handle("POST /capture", withGrant(db, captureHandler, cli(inAccountNetwork(db, captureHandler))))
 	}
 	return mux
+}
+
+func selector(w http.ResponseWriter, r *http.Request) (string, bool) {
+	for _, key := range []string{"X-Ayestar-Network", "X-Ayestar-Network-ID"} {
+		values := r.Header.Values(key)
+		if len(values) > 1 || (len(values) == 1 && values[0] == "") {
+			http.Error(w, "invalid network selector", 400)
+			return "", false
+		}
+	}
+	return r.Header.Get("X-Ayestar-Network"), true
+}
+
+func grantHandler(db *postgres.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := auth.TokenInfoFromContext(r.Context())
+		name, ok := selector(w, r)
+		if !ok {
+			return
+		}
+		member, err := db.ResolveNetwork(r.Context(), token.UserID, name, r.Header.Get("X-Ayestar-Network-ID"))
+		if err != nil {
+			accounts.Error(w, err)
+			return
+		}
+		expiry := time.Now().Add(10 * time.Minute)
+		if token.Expiration.Before(expiry) {
+			expiry = token.Expiration
+		}
+		grant, err := db.IssueGrant(r.Context(), member.ID, expiry)
+		if err != nil {
+			accounts.Error(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"network": member.Network, "token": grant, "expires_at": expiry.Unix()})
+	}
+}
+
+func withGrant(db *postgres.DB, next, fallback http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer aya_") {
+			fallback.ServeHTTP(w, r)
+			return
+		}
+		id, err := db.GrantNetwork(r.Context(), bearer)
+		if err != nil {
+			http.Error(w, "invalid or expired agent grant", 401)
+			return
+		}
+		if len(r.Header.Values("X-Ayestar-Network-ID")) != 1 || len(r.Header.Values("X-Ayestar-Network")) > 0 || r.Header.Get("X-Ayestar-Network-ID") != id {
+			http.Error(w, "network mismatch", 403)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(network.With(r.Context(), id)))
+	})
 }
 
 func declareOAuth(next mcp.MethodHandler) mcp.MethodHandler {

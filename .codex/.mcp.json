@@ -1,8 +1,19 @@
 {
   "mcpServers": {
     "ayestar": {
-      "url": "https://www.ayestar.com/mcp",
-      "omit_tools_from": ["deferred"]
+      "omit_tools_from": [
+        "deferred"
+      ],
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 -B \"${XDG_CONFIG_HOME:-$HOME/.config}/ayestar/bin/agent.py\""
+      ],
+      "env_vars": [
+        "AYESTAR_NETWORK",
+        "AYESTAR_URL",
+        "XDG_CONFIG_HOME"
+      ]
     }
   }
 }

@@ -19,6 +19,15 @@
         <path class="mark-star" d="M12 0h1v2h-1z M11 2h3v1h-3z M9 3h7v1h-7z M11 4h3v1h-3z M12 5h1v2h-1z"/>
       </svg>
     </a>
+    <button type="button" id="network-button" popovertarget="network-menu" hidden>
+      <span id="network-current">Networks</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4 4 4-4"/></svg>
+    </button>
+    <div id="network-menu" popover>
+      <h2 id="network-menu-title">Networks</h2>
+      <nav id="network-links" aria-labelledby="network-menu-title"></nav>
+      <button type="button" id="manage-networks" aria-haspopup="dialog">Manage networks</button>
+    </div>
     <nav aria-label="Main">
       <a href="/"{{libraryCurrent}}>Wikis</a>
       <a href="/episodes"{{episodesCurrent}}>Episodes</a>
@@ -37,6 +46,24 @@
     <main id="reader" tabindex="-1">{{article}}</main>
     {{context}}
   </div>
+  <dialog id="networks" aria-labelledby="network-title">
+    <div class="episode-header">
+      <h2 id="network-title">Networks</h2>
+      <form method="dialog"><button type="submit" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button></form>
+    </div>
+    <div id="network-list"></div>
+    <form id="create-network">
+      <label for="network-name">New network</label>
+      <div class="network-fields">
+        <input id="network-name" name="name" maxlength="64" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" title="Start with a letter or number, then use letters, numbers, dots, dashes or underscores." placeholder="work" autocomplete="off">
+        <button class="button" type="submit">Create</button>
+      </div>
+      <p>Your apps use the default network for new sessions.</p>
+      <p class="error" role="alert" id="network-error"></p>
+    </form>
+  </dialog>
   <dialog id="episode-dialog" aria-labelledby="episode-heading">
     <div class="episode-header">
       <h2 id="episode-heading">Source <span id="episode-when"></span></h2>

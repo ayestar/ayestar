@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import auth  # noqa: E402
+import agent  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +25,6 @@ def memory_context():
 def main():
     try:
         context = memory_context()
-        expired = auth.expired(auth.server(ROOT))
     except (OSError, ValueError, KeyError) as error:
         print("Ayestar memory hook: " + str(error), file=sys.stderr)
         return 1
@@ -35,8 +34,10 @@ def main():
             "additionalContext": context,
         }
     }
-    if expired:
-        output["systemMessage"] = "Ayestar capture is paused because your login expired. Run: npx ayestar login"
+    try:
+        agent.headers(json.load(sys.stdin)["session_id"])
+    except (OSError, ValueError, KeyError) as error:
+        output["systemMessage"] = "Ayestar unavailable. " + str(error)
     print(json.dumps(output))
     return 0
 
